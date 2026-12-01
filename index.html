@@ -11163,6 +11163,27 @@ function ledFiltrarTipo_(v) {
   _ledFiltroTipo = v || '';
   if (_ledData && _ledContenedorActual) buildLEDUI(_ledContenedorActual, _ledData);
 }
+// (2026-12-01) Solo Jorge: filtro por ejecutiva + estado de programación de materiales
+let _ledFiltroEjec = '', _ledFiltroProg = '';
+function ledFiltrarEjec_(v) { _ledFiltroEjec = v || ''; if (_ledData && _ledContenedorActual) buildLEDUI(_ledContenedorActual, _ledData); }
+function ledFiltrarProg_(v) { _ledFiltroProg = v || ''; if (_ledData && _ledContenedorActual) buildLEDUI(_ledContenedorActual, _ledData); }
+// 'ok' completa · 'parcial' días sin programar · 'sin' nada programado · 'na' no aplica (sin datos / bonificada por autorizar)
+function ledEstadoProg_(c) {
+  if (c.diasContrato === undefined || c.diasContrato === null) return 'na';
+  if (c.bonificada && c.estadoAuth === 'PENDIENTE') return 'na';
+  if (!c.diasProgramados) return 'sin';
+  if (c.diasSinProg > 0) return 'parcial';
+  return 'ok';
+}
+function ledPasaFiltroEjecProg_(c) {
+  if (_ledFiltroEjec && String(c.ejecutiva || '').trim().toUpperCase() !== _ledFiltroEjec) return false;
+  if (_ledFiltroProg) {
+    const e = ledEstadoProg_(c);
+    if (_ledFiltroProg === 'falta' && e !== 'sin' && e !== 'parcial') return false;
+    if (_ledFiltroProg === 'ok' && e !== 'ok') return false;
+  }
+  return true;
+}
 // (2026-11-06) Solo Jorge: correo grupal a las ejecutivas con contratos LED sin material ni programación.
 // Se dispara SOLO con este botón: primero muestra a quién y cuántas órdenes, y pide confirmar.
 async function ledAvisoSinMaterialClick_(btn) {
@@ -11233,9 +11254,19 @@ function buildLEDUI(container, data) {
   const contratosFiltro = _ledFiltroClienteActivo ? clientesActivos[_ledFiltroClienteActivo] : null;
   const tiposPresentes = LED_TIPOS_ORDER.filter(t => elementosLEDsinFiltrar0.some(el => detectLEDTipo(el.tipo) === t));
   if (_ledFiltroTipo && tiposPresentes.indexOf(_ledFiltroTipo) === -1) _ledFiltroTipo = '';
+  // (2026-12-01) Filtro por ejecutiva / programación: solo Jorge. Considera contratos al aire y próximos (no pausados).
+  const ledSoyJorge = (_usuarioActual || '').toUpperCase() === 'JORGE';
+  if (!ledSoyJorge) { _ledFiltroEjec = ''; _ledFiltroProg = ''; }
+  const ledContratosVivos = (contratos || []).filter(c => c.activo && c.estado !== 'PAUSADO' && (!_ledFiltroClienteActivo || String(c.cliente || '').trim().toUpperCase() === _ledFiltroClienteActivo));
+  const ledEjecConteo = {};
+  ledContratosVivos.forEach(c => { const k = String(c.ejecutiva || '').trim().toUpperCase(); if (k) ledEjecConteo[k] = (ledEjecConteo[k] || 0) + 1; });
+  if (_ledFiltroEjec && !ledEjecConteo[_ledFiltroEjec]) _ledFiltroEjec = '';
+  const ledFiltrandoEP = !!(_ledFiltroEjec || _ledFiltroProg);
+  const ledContratosEP = ledFiltrandoEP ? ledContratosVivos.filter(ledPasaFiltroEjecProg_) : null;
   const elementosLEDsinFiltrar = elementosLEDsinFiltrar0
     .filter(el => !contratosFiltro || contratosFiltro.some(c => c.playerId === (el.playerVnnoxId || el.codigo)))
-    .filter(el => !_ledFiltroTipo || detectLEDTipo(el.tipo) === _ledFiltroTipo);
+    .filter(el => !_ledFiltroTipo || detectLEDTipo(el.tipo) === _ledFiltroTipo)
+    .filter(el => !ledContratosEP || ledContratosEP.some(c => c.playerId === (el.playerVnnoxId || el.codigo)));
 
   // Filtros de la barra global: ciudad y tipo se aplican directo sobre
   // el elemento; cliente se aplica sobre sus contratos activos, ya que
@@ -11275,7 +11306,18 @@ function buildLEDUI(container, data) {
       '<option value="">Todos los tipos</option>' +
       tiposPresentes.map(t => { const n = elementosLEDsinFiltrar0.filter(el => detectLEDTipo(el.tipo) === t).length; return '<option value="' + esc(t) + '"' + (t === _ledFiltroTipo ? ' selected' : '') + '>' + esc(t) + ' · ' + n + '</option>'; }).join('') +
     '</select>' +
-    ((_ledFiltroClienteActivo || _ledFiltroTipo) ? '<button class="led-tbtn" onclick="_ledFiltroTipo=\'\';ledFiltrarClienteActivo_(\'\')" style="background:transparent;color:var(--muted)">✕ Quitar filtros</button>' : '') +
+    (ledSoyJorge ? '<label for="ledFiltroEjec" style="font-size:12px;font-weight:700;color:#fbbf24;margin-left:6px">Ejecutiva</label>' +
+      '<select id="ledFiltroEjec" class="led-tsel" style="min-width:170px' + (_ledFiltroEjec ? ';border-color:#f59e0b;color:#fbbf24' : '') + '" onchange="ledFiltrarEjec_(this.value)">' +
+        '<option value="">Todas las ejecutivas</option>' +
+        Object.keys(ledEjecConteo).sort().map(k => '<option value="' + esc(k) + '"' + (k === _ledFiltroEjec ? ' selected' : '') + '>' + esc(k) + ' · ' + ledEjecConteo[k] + (ledEjecConteo[k] === 1 ? ' contrato' : ' contratos') + '</option>').join('') +
+      '</select>' +
+      '<label for="ledFiltroProg" style="font-size:12px;font-weight:700;color:var(--muted);margin-left:6px">Programación</label>' +
+      '<select id="ledFiltroProg" class="led-tsel" style="min-width:150px' + (_ledFiltroProg ? ';border-color:#f59e0b;color:#fbbf24' : '') + '" onchange="ledFiltrarProg_(this.value)">' +
+        '<option value="">Todas</option>' +
+        '<option value="falta"' + (_ledFiltroProg === 'falta' ? ' selected' : '') + '>Falta programación</option>' +
+        '<option value="ok"' + (_ledFiltroProg === 'ok' ? ' selected' : '') + '>Completa</option>' +
+      '</select>' : '') +
+    ((_ledFiltroClienteActivo || _ledFiltroTipo || ledFiltrandoEP) ? '<button class="led-tbtn" onclick="_ledFiltroTipo=\'\';_ledFiltroEjec=\'\';_ledFiltroProg=\'\';ledFiltrarClienteActivo_(\'\')" style="background:transparent;color:var(--muted)">✕ Quitar filtros</button>' : '') +
     '</div><div class="grp">' +
     ((_usuarioActual || '').toUpperCase() === 'JORGE' ? '<button class="led-tbtn" onclick="ledAvisoSinMaterialClick_(this)" title="Correo grupal a las ejecutivas con contratos LED sin material ni programación" style="background:rgba(16,185,129,.12);border-color:rgba(16,185,129,.4);color:#34d399">📧 Avisar material pendiente</button>' : '') +
     (qzEsAdmin() ? '<button class="led-tbtn" onclick="openModalCargaMasivaLED()" style="background:rgba(59,130,246,.12);border-color:rgba(59,130,246,.4);color:var(--blue)">📥 Carga masiva</button>' : '') +
@@ -11291,6 +11333,34 @@ function buildLEDUI(container, data) {
       filas.map(c => { const el = elMap[c.playerId] || {}; return '<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:5px 0;border-top:1px solid rgba(255,255,255,.07)">' +
         '<span><b>' + esc(el.codigo || c.nombrePantalla || c.playerId) + '</b> <span style="color:var(--muted)">' + esc(String(el.direccion || '').slice(0, 50)) + (el.ciudad ? ' · ' + esc(el.ciudad) : '') + '</span></span>' +
         '<span style="color:var(--muted)">' + esc(c.inicio) + ' → ' + esc(c.fin) + ' · ' + (c.spots || 0) + ' spots/día · ' + esc(c.ejecutiva || '') + (c.tipo && c.tipo !== 'PAGADA' ? ' · ' + esc(c.tipo) : '') + '</span></div>'; }).join('') +
+      '</div>';
+  }
+
+  if (ledFiltrandoEP) {
+    const elMapEP = {}; elementosLEDsinFiltrar0.forEach(el => { elMapEP[el.playerVnnoxId || el.codigo] = el; });
+    // El resumen cuenta todo lo de la ejecutiva (respeta cliente y tipo, no el filtro de programación)
+    const base = ledContratosVivos.filter(c => (!_ledFiltroEjec || String(c.ejecutiva || '').trim().toUpperCase() === _ledFiltroEjec) &&
+      (!_ledFiltroTipo || detectLEDTipo((elMapEP[c.playerId] || {}).tipo) === _ledFiltroTipo));
+    const cnt = { ok: 0, parcial: 0, sin: 0, na: 0 };
+    base.forEach(c => { cnt[ledEstadoProg_(c)]++; });
+    const hoyEP = ledHoyLocal_();
+    const pend = base.filter(c => { const e = ledEstadoProg_(c); return e === 'sin' || e === 'parcial'; })
+      .sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)) || (b.diasSinProg || 0) - (a.diasSinProg || 0));
+    const pill = (bg, col, txt) => '<span style="background:' + bg + ';color:' + col + ';border-radius:6px;padding:3px 10px;font-weight:700">' + txt + '</span>';
+    html += '<div style="margin-bottom:14px;border:1px solid rgba(245,158,11,.4);background:rgba(245,158,11,.06);border-radius:10px;padding:10px 14px;font-size:12.5px">' +
+      '<div style="font-weight:800;margin-bottom:8px">' + esc(_ledFiltroEjec || 'Todas las ejecutivas') + ' · ' + base.length + ' contrato' + (base.length === 1 ? '' : 's') + ' LED al aire y próximos, en ' + new Set(base.map(c => c.playerId)).size + ' pantalla(s)</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:' + (pend.length ? '8px' : '0') + '">' +
+        pill('rgba(74,222,128,.15)', '#4ade80', '✓ ' + cnt.ok + ' completa' + (cnt.ok === 1 ? '' : 's')) +
+        pill('rgba(251,191,36,.15)', '#fbbf24', cnt.parcial + ' con días sin programar') +
+        pill('rgba(248,113,113,.15)', '#f87171', cnt.sin + ' sin programación') +
+        (cnt.na ? pill('var(--surface2)', 'var(--muted)', cnt.na + ' sin dato / por autorizar') : '') +
+      '</div>' +
+      pend.map(c => { const el = elMapEP[c.playerId] || {}; const e = ledEstadoProg_(c); const empezo = c.inicio <= hoyEP;
+        return '<div onclick="openModalDetalleContratoLED(\'' + esc(c.id) + '\')" style="cursor:pointer;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:5px 0;border-top:1px solid rgba(255,255,255,.07)">' +
+          '<span><b style="color:' + (e === 'sin' ? '#f87171' : '#fbbf24') + '">' + esc(c.cliente) + '</b> <span style="color:var(--muted)">· ' + esc(el.codigo || c.nombrePantalla || c.playerId) + (_ledFiltroEjec ? '' : ' · ' + esc(c.ejecutiva || '')) + '</span></span>' +
+          '<span style="color:var(--muted)">' + esc(c.inicio) + ' → ' + esc(c.fin) + ' · ' +
+            (e === 'sin' ? '<span style="color:#f87171">sin programación' + (empezo ? ' (ya empezó)' : '') + '</span>' : '<span style="color:#fbbf24">' + c.diasSinProg + ' día' + (c.diasSinProg === 1 ? '' : 's') + ' sin programar de ' + c.diasContrato + '</span>') +
+          '</span></div>'; }).join('') +
       '</div>';
   }
 
@@ -11445,13 +11515,17 @@ function buildLEDUI(container, data) {
           (puedePausa && c.estado === 'PAUSADO' ? '<button onclick="ledAbrirReactivar_(\'' + c.id + '\')" style="font-size:10px;background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.45);border-radius:5px;color:#4ade80;padding:3px 8px;cursor:pointer;font-weight:700">▶ RE-ACTIVAR</button>' : '') +
           (puedePausa && c.estado !== 'PAUSADO' && !bonifPendiente ? '<button onclick="ledAbrirPausa_(\'' + c.id + '\')" title="Pausar la pauta" style="font-size:10px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.4);border-radius:5px;color:#fbbf24;padding:3px 8px;cursor:pointer">⏸ Pausar</button>' : '') +
           (esAdmin && c.estado !== 'PAUSADO' ? '<button onclick="ledAbrirTraslado_(\'' + esc(c.playerId) + '\',[\'' + c.id + '\'])" title="Mover a otra pantalla" style="font-size:10px;background:rgba(99,102,241,.1);border:1px solid rgba(99,102,241,.4);border-radius:5px;color:#818cf8;padding:3px 8px;cursor:pointer">🔀 Mover</button>' : '') +
-          (esAdmin && !esProximo && idx > 0 ? '<button onclick="moverOrdenLED(\''+c.id+'\',\''+lista[idx-1].id+'\')" style="font-size:10px;background:transparent;border:1px solid var(--border);border-radius:5px;color:var(--muted);padding:3px 8px;cursor:pointer">↑</button>' : '') +
-          (esAdmin && !esProximo && idx < lista.length-1 ? '<button onclick="moverOrdenLED(\''+c.id+'\',\''+lista[idx+1].id+'\')" style="font-size:10px;background:transparent;border:1px solid var(--border);border-radius:5px;color:var(--muted);padding:3px 8px;cursor:pointer">↓</button>' : '') +
+          (esAdmin && !ledFiltrandoEP && !esProximo && idx > 0 ? '<button onclick="moverOrdenLED(\''+c.id+'\',\''+lista[idx-1].id+'\')" style="font-size:10px;background:transparent;border:1px solid var(--border);border-radius:5px;color:var(--muted);padding:3px 8px;cursor:pointer">↑</button>' : '') +
+          (esAdmin && !ledFiltrandoEP && !esProximo && idx < lista.length-1 ? '<button onclick="moverOrdenLED(\''+c.id+'\',\''+lista[idx+1].id+'\')" style="font-size:10px;background:transparent;border:1px solid var(--border);border-radius:5px;color:var(--muted);padding:3px 8px;cursor:pointer">↓</button>' : '') +
         '</div>';
         htmlGrupos += '</div>';
       };
-      playerContratos.forEach((c, idx) => pintarContratoLED_(c, idx, playerContratos));
-      if (esAdmin) {
+      // (2026-12-01) Con filtro de ejecutiva/programación: solo esas marcas, sin recuadros vacíos ni botones de espacios
+      const verAlAire = ledFiltrandoEP ? playerContratos.filter(ledPasaFiltroEjecProg_) : playerContratos;
+      const verProximos = ledFiltrandoEP ? playerProximos.filter(ledPasaFiltroEjecProg_) : playerProximos;
+      const verPausados = ledFiltrandoEP ? [] : playerPausados;
+      verAlAire.forEach((c, idx) => pintarContratoLED_(c, idx, verAlAire));
+      if (esAdmin && !ledFiltrandoEP) {
         htmlGrupos += '<div class="led-slot-empty" style="border-color:#60a5fa;color:#60a5fa" onclick="agregarEspaciosLED(\'' + player.playerId + '\',' + capacidad + ')">+ Agregar más espacios</div>';
         // (2026-11-27) Quitar espacios (volver a lo regular) cuando la pantalla tiene más de lo regular
         const capRegular = player.capacidadRegular || 15;
@@ -11459,20 +11533,20 @@ function buildLEDUI(container, data) {
           htmlGrupos += '<div class="led-slot-empty" style="border-color:#f59e0b;color:#fbbf24" onclick="quitarEspaciosLED(\'' + player.playerId + '\',' + capacidad + ',' + capRegular + ',' + playerContratos.length + ',' + playerProximos.length + ',' + playerPausados.length + ')">− Quitar espacios</div>';
         }
       }
-      for (let s = playerContratos.length; s < capacidad; s++) {
+      for (let s = playerContratos.length; !ledFiltrandoEP && s < capacidad; s++) {
         htmlGrupos += noContratable
           ? '<div class="led-slot-empty" style="cursor:not-allowed;opacity:.55;border-color:rgba(248,113,113,.4);color:#f87171">🔒 Bloqueado</div>'
           : offlineNoAdmin
           ? '<div class="led-slot-empty" style="cursor:not-allowed;opacity:.55;border-color:rgba(248,113,113,.4);color:#f87171">📴 Offline · no disponible</div>'
           : '<div class="led-slot-empty" onclick="openModalNuevoContratoLED(\'' + player.playerId + '\',\'' + (player.name||'') + '\')">Ingresar nueva contratación</div>';
       }
-      if (playerPausados.length) {
+      if (verPausados.length) {
         htmlGrupos += '<div style="grid-column:1/-1;font-size:11px;font-weight:800;color:#fbbf24;margin-top:6px;padding-top:8px;border-top:1px dashed rgba(245,158,11,.4)">⏸ Pausadas · no salen al aire ni ocupan puesto; sus días pendientes corren desde que se re-activan</div>';
-        playerPausados.forEach((c, idx) => pintarContratoLED_(c, idx, playerPausados));
+        verPausados.forEach((c, idx) => pintarContratoLED_(c, idx, verPausados));
       }
-      if (playerProximos.length) {
+      if (verProximos.length) {
         htmlGrupos += '<div style="grid-column:1/-1;font-size:11px;font-weight:800;color:#a5b4fc;margin-top:6px;padding-top:8px;border-top:1px dashed rgba(129,140,248,.35)">🕒 Próximos · aún no empiezan (o su programación arranca después), no ocupan puesto hoy</div>';
-        playerProximos.forEach((c, idx) => pintarContratoLED_(c, idx, playerProximos));
+        verProximos.forEach((c, idx) => pintarContratoLED_(c, idx, verProximos));
       }
       htmlGrupos += '</div>'; // led-slots-grid
       htmlGrupos += '</div>'; // led-player-card
