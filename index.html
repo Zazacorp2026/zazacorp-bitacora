@@ -1484,7 +1484,7 @@ function cfgPintarReglas_() {
     caja('📅 Contratos', 'Avisos de vencimiento de vallas contratadas.',
       num('avisoVenceDias', 'Avisar cuando al contrato le queden', 'días', 1, 90, 'Correo de "vence pronto" y resumen diario')) +
     caja('📺 LED', 'Reglas de programación de pantallas.',
-      num('ledMaxVersiones', 'Versiones de material por contrato', 'máx.', 1, 6, 'Si lo bajas, los contratos que ya tienen más versiones las conservan') +
+      num('ledMaxVersiones', 'Versiones de material por contrato', 'máx.', 1, 12, 'Si lo bajas, los contratos que ya tienen más versiones las conservan') +
       num('ledMaxActivas', 'Versiones al aire el mismo día', 'máx.', 1, 6, 'No puede ser más que las versiones por contrato') +
       sw('ledCorrerAlProgramar', 'Correr el contrato si se programa tarde', 'Si nunca tuvo material ni programación y su inicio ya pasó, al programarlo por primera vez empieza hoy y conserva sus días') +
       sw('ledBloqueaOffline', 'No dejar contratar pantallas OFFLINE', 'Encendido: las ejecutivas no pueden en ninguna offline (tú siempre puedes). Apagado: pueden en todas. Para abrir solo una pantalla, déjalo encendido y usa el botón ✅ en esa pantalla del módulo LED') +
@@ -11506,7 +11506,7 @@ function buildLEDUI(container, data) {
         const puedeProg = !bonifPendiente && c.estado !== 'PAUSADO' && (esAdmin || nxActuaComo_(c.ejecutiva));
         const puedePausa = esAdmin || (((window.NX_REGLAS_PUB || {}).ledPausaQuien !== 'ADMIN') && nxActuaComo_(c.ejecutiva));
         htmlGrupos += '<div style="font-size:10px;color:var(--muted);margin-top:4px" onclick="event.stopPropagation()">' +
-          (mats.length ? mats.slice().sort((x, y) => String(x.version).localeCompare(String(y.version))).map(m => '<div>' + esc(m.version) + ': ' + esc(m.nombre) + '</div>').join('') : '<div>Sin materiales cargados</div>') +
+          (mats.length ? mats.slice().sort((x, y) => (parseInt(String(x.version).slice(1), 10) || 0) - (parseInt(String(y.version).slice(1), 10) || 0)).map(m => '<div>' + esc(m.version) + ': ' + esc(m.nombre) + '</div>').join('') : '<div>Sin materiales cargados</div>') +
           (bonifPendiente ? '<div style="margin-top:4px;font-size:10.5px;color:#fbbf24;font-weight:700">⏳ Esperando autorización: la programación se habilita al autorizarla</div>' : '') +
           (puedeProg ? '<button onclick="openProgramacionLED(\'' + c.id + '\')" style="margin-top:4px;font-size:10.5px;background:rgba(99,102,241,.12);border:1px solid rgba(99,102,241,.4);border-radius:5px;color:#818cf8;padding:3px 9px;cursor:pointer;font-weight:700">📅 Programar materiales</button>' : '') +
         '</div>';
@@ -12873,7 +12873,7 @@ function bonifReporteRender_() {
 //  Al guardar, el servidor manda un correo con el Excel (Pasos para VNNOX, Resumen, Cambios, Calendario)
 //  a John Menoscal, la ejecutiva y Jorge.
 // ══════════════════════════════════════════════════════════════
-const PROG_COLORES = ['#7F77DD', '#1D9E75', '#BA7517', '#D4537E', '#378ADD', '#639922'];
+const PROG_COLORES = ['#7F77DD', '#1D9E75', '#BA7517', '#D4537E', '#378ADD', '#639922', '#D85A30', '#185FA5', '#993556', '#0F6E56', '#854F0B', '#534AB7']; // (2026-12-02) V7..V12
 const PROG_MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 let _prog = null;
 let _progDown = false, _progModo = null;
@@ -12984,6 +12984,9 @@ function progIniciar_(json, idContrato) {
   let mesIdx = meses.findIndex(x => x.y === +hoy.slice(0, 4) && x.m === +hoy.slice(5, 7) - 1);
   if (mesIdx < 0) mesIdx = hoy < ini ? 0 : meses.length - 1;
   _prog = { hoy: hoy, maxActivas: json.maxActivas, grupo: grupo, slots: slots, aireadas: aireadas, meses: meses, mesIdx: mesIdx, puedeEditar: json.puedeEditar && !json.pendienteAutorizacion, pendienteAut: !!json.pendienteAutorizacion, corrimiento: json.corrimiento || null, diferentes: diferentes, idRef: idContrato, base: '', aviso: '' };
+  // (2026-12-02) Solo se muestran las versiones usadas (+ botón "Agregar versión"); si no hay ninguna, una fila para empezar
+  let ult = -1; slots.forEach((s, i) => { if (s.nombre.trim() || aireadas[s.version]) ult = i; });
+  _prog.visibles = Math.max(1, ult + 1);
   _prog.base = progSnapshot_();
   progRender_();
 }
@@ -13007,17 +13010,21 @@ function progRender_() {
   if (p.corrimiento) { const k = p.corrimiento; h += '<div style="background:rgba(245,158,11,.12);border:1px solid var(--accent);border-radius:8px;padding:10px 12px;font-size:12.5px;line-height:1.55;color:var(--text);margin-bottom:12px">📆 <b>Este contrato se correrá al guardar.</b> Se registró del ' + esc(k.inicioOriginal) + ' al ' + esc(k.finOriginal) + ' pero no tuvo material ni programación. Para que el cliente cumpla su período completo, al guardar quedará del <b>' + esc(k.inicio) + ' al ' + esc(k.fin) + '</b> (' + k.dias + (k.dias === 1 ? ' día' : ' días') + ' más). Ya puedes programar hasta el ' + esc(k.fin) + '.</div>'; }
   if (p.diferentes) h += '<div style="background:rgba(245,158,11,.12);border:1px solid var(--accent);border-radius:8px;padding:10px 12px;font-size:12px;color:var(--accent);margin-bottom:12px">Estas pantallas tenían materiales distintos entre sí. Al guardar se unifican con los que ves aquí.</div>';
   h += '<div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:14px">' +
-    '<div style="font-size:13px;font-weight:800;color:var(--text);margin-bottom:8px">Materiales (hasta ' + p.slots.length + ' versiones — se aplican a todas las pantallas de esta contratación)</div>' +
+    '<div style="font-size:13px;font-weight:800;color:var(--text);margin-bottom:8px">Materiales (' + p.visibles + ' de ' + p.slots.length + ' versiones — se aplican a todas las pantallas de esta contratación)</div>' +
     '<div style="display:grid;grid-template-columns:44px minmax(160px,1.2fr) 80px minmax(220px,2fr);gap:6px 8px;align-items:center;font-size:12px">' +
     '<div></div><div style="color:var(--muted);font-size:11px">Nombre del material</div><div style="color:var(--muted);font-size:11px">Duración (s)</div><div style="color:var(--muted);font-size:11px">Link</div>';
   p.slots.forEach((s, i) => {
+    if (i >= p.visibles) return;
     const bloq = !!p.aireadas[s.version] || !ed;
     h += '<div style="text-align:center"><span style="display:inline-block;min-width:34px;height:22px;line-height:22px;border-radius:5px;background:' + PROG_COLORES[i] + ';color:#fff;font-weight:800;font-size:11px">' + s.version + '</span></div>' +
       '<input data-i="' + i + '" data-f="nombre" value="' + esc(s.nombre) + '" ' + (bloq ? 'disabled title="Esta versión ya estuvo al aire: no se puede cambiar"' : '') + ' placeholder="' + (i === 0 ? 'Ej: SUPERMAXI_VERANO_2026' : '(opcional)') + '" style="text-transform:uppercase" oninput="progSlotInput_(this)" onchange="progSlotChange_()">' +
       '<input data-i="' + i + '" data-f="duracion" type="number" min="1" value="' + esc(s.duracion) + '" ' + (bloq ? 'disabled' : '') + ' oninput="progSlotInput_(this)">' +
       '<input data-i="' + i + '" data-f="link" value="' + esc(s.link) + '" ' + (bloq ? 'disabled' : '') + ' placeholder="link del material" oninput="progSlotInput_(this)">';
   });
-  h += '</div></div>';
+  h += '</div>';
+  if (ed && p.visibles < p.slots.length) h += '<div style="margin-top:10px"><button onclick="progAgregarVersion_()" style="background:transparent;border:1px dashed var(--accent);color:var(--accent);border-radius:8px;padding:7px 14px;font-size:12px;font-weight:700;cursor:pointer">+ Agregar versión</button> <span style="font-size:11px;color:var(--muted);margin-left:8px">Puedes llegar hasta ' + p.slots.length + '</span></div>';
+  else if (ed && p.slots.length > 1) h += '<div style="margin-top:8px;font-size:11px;color:var(--muted)">Llegaste al máximo de ' + p.slots.length + ' versiones.</div>';
+  h += '</div>';
   const m = p.meses[p.mesIdx];
   h += '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:6px">' +
     '<div id="progTabs" style="display:flex;flex-wrap:wrap;gap:6px;width:100%">' + progTabsHTML_() + '</div>' +
@@ -13161,6 +13168,16 @@ function progEstado_() {
   e.style.color = hay ? 'var(--accent)' : 'var(--muted)';
 }
 function progMes_(delta) { _prog.mesIdx = Math.max(0, Math.min(_prog.meses.length - 1, _prog.mesIdx + delta)); progRender_(); }
+// (2026-12-02) Muestra una fila más de material (sin perder lo escrito ni la posición) y pone el cursor en su nombre
+function progAgregarVersion_() {
+  if (!_prog || !_prog.puedeEditar || _prog.visibles >= _prog.slots.length) return;
+  const o = progOverlay_(), y = o.scrollTop;
+  _prog.visibles++;
+  progRender_();
+  o.scrollTop = y;
+  const inp = o.querySelector('input[data-f="nombre"][data-i="' + (_prog.visibles - 1) + '"]');
+  if (inp) inp.focus({ preventScroll: true });
+}
 function progSlotInput_(inp) {
   const s = _prog.slots[+inp.dataset.i], f = inp.dataset.f;
   s[f] = (f === 'duracion') ? (parseInt(inp.value) || 10) : inp.value;
