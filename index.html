@@ -7133,15 +7133,23 @@ function carPuede_() {
   return u === 'JORGE' || (CAR_USR || ['JORGE', 'YESENIA']).indexOf(u) >= 0;
 }
 function carInvalidar_() { _carIdxData = null; }
+// Estructura del elemento: la que manda el servidor; si aún no llega (Code sin subir o inventario
+// sin sincronizar), se arma aquí con la misma regla: mismas coordenadas = misma estructura.
+function carKey_(v) {
+  if (!v) return '';
+  if (v.estructura) return v.estructura;
+  const la = parseFloat(String(v.lat || '').replace(',', '.')), lo = parseFloat(String(v.lon || '').replace(',', '.'));
+  return (isFinite(la) && isFinite(lo) && (la !== 0 || lo !== 0)) ? 'A:' + la.toFixed(6) + ',' + lo.toFixed(6) : 'S:' + String(v.codigo || '').trim().toUpperCase();
+}
 function carIdx_() {
   if (_carIdxData !== DATA || _carIdxLen !== (DATA || []).length) {
     _carIdx = {};
-    (DATA || []).forEach(v => { if (v && v.estructura) (_carIdx[v.estructura] = _carIdx[v.estructura] || []).push(v); });
+    (DATA || []).forEach(v => { const k = carKey_(v); if (k) (_carIdx[k] = _carIdx[k] || []).push(v); });
     _carIdxData = DATA; _carIdxLen = (DATA || []).length;
   }
   return _carIdx;
 }
-function carCaras_(v) { return (v && v.estructura && carIdx_()[v.estructura]) || (v ? [v] : []); }
+function carCaras_(v) { return (v && carIdx_()[carKey_(v)]) || (v ? [v] : []); }
 function carFecha_(iso) {
   const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!m) return '';
@@ -7165,7 +7173,7 @@ function carBtn_(codigo, txt) {
 // Línea dentro de la tarjeta: sentido + (si la estructura no se ve completa) estado de la otra cara.
 function carLinea_(v) {
   const otras = carCaras_(v).filter(o => o.codigo !== v.codigo);
-  const tag = carTag_(v);
+  const tag = carSentidoHTML_(v);
   const otrasTxt = (!_carEnGrupo && otras.length)
     ? '<div style="font-size:10px;color:var(--muted);margin-top:3px;line-height:1.4">🧱 ' + (otras.length > 1 ? 'Otras caras' : 'Otra cara') + ': ' +
       otras.slice(0, 3).map(o => '<b style="color:var(--text)">' + esc(o.codigo) + '</b>' + (o.sentido ? ' (' + esc(o.sentido) + ')' : '') + ' · ' + carEstadoTxt_(o)).join(' · ') + (otras.length > 3 ? ' · +' + (otras.length - 3) : '') + '</div>'
@@ -7174,19 +7182,68 @@ function carLinea_(v) {
   if (!tag && !otrasTxt && !btn) return '';
   return '<div style="margin:4px 0 6px"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' + tag + btn + '</div>' + otrasTxt + '</div>';
 }
+// Sentido en la tarjeta: quien corrige caras lo elige ahí mismo (lista); los demás lo ven, o "por definir".
+function carSentidoHTML_(v) {
+  if (carPuede_()) {
+    const s = CAR_SENT[v.sentido], col = s ? s[1] : '#f59e0b';
+    return '<select onclick="event.stopPropagation()" onchange="carSentidoRapido_(\'' + esc(v.codigo) + '\',this.value)" title="Sentido de esta cara" style="font-size:10px;font-weight:700;padding:2px 4px;border-radius:6px;background:' + col + '1f;border:1px solid ' + col + '66;color:' + col + ';cursor:pointer;font-family:inherit;max-width:100%">' +
+      ['', 'Flujo', 'Contraflujo', 'Parterre central'].map(x => '<option value="' + x + '"' + ((v.sentido || '') === x ? ' selected' : '') + '>' + (x ? CAR_SENT[x][0] + ' ' + x : '❔ Sentido por definir') + '</option>').join('') +
+      '</select>' + (v.hacia ? '<span style="font-size:10px;color:var(--muted)">' + esc(v.hacia) + '</span>' : '');
+  }
+  return carTag_(v) || '<span style="display:inline-flex;align-items:center;font-size:10px;font-weight:600;padding:2px 7px;border-radius:6px;border:1px dashed var(--border);color:var(--muted)">❔ Sentido por definir</span>';
+}
+// Cambiar solo el sentido desde la tarjeta: al instante en pantalla; el servidor guarda por detrás.
+async function carSentidoRapido_(codigo, sentido) {
+  const v = carPorCodigo_(codigo);
+  if (!v || !carPuede_()) return;
+  const caras = carCaras_(v), antes = { estructura: v.estructura, sentido: v.sentido };
+  const grupo = caras.map(o => o.codigo);
+  const nombre = grupo.length === 1 ? grupo[0] : grupo.map(c => String(c).trim().toUpperCase()).sort().join(' + ');
+  const antesGrupo = caras.map(o => ({ o, est: o.estructura }));
+  caras.forEach(o => { o.estructura = 'M:' + nombre.toUpperCase(); });
+  v.sentido = sentido;
+  carInvalidar_(); render();
+  const envio = { action: 'carGuardar', grupo: grupo, sueltas: [], caras: {} };
+  envio.caras[codigo] = { sentido: sentido };
+  try {
+    const r = await (await fetch(API_URL, { method: 'POST', body: JSON.stringify(envio) })).json();
+    if (!r || !r.ok) throw new Error((r && r.error) || 'No se pudo guardar');
+    (r.cambios || []).forEach(x => { const o = (DATA || []).find(d => String(d.codigo).trim().toUpperCase() === x.codigo); if (o) { o.estructura = x.estructura; o.sentido = x.sentido; o.hacia = x.hacia; } });
+    carInvalidar_();
+  } catch (e) {
+    antesGrupo.forEach(a => { a.o.estructura = a.est; });
+    v.sentido = antes.sentido;
+    carInvalidar_(); render();
+    showToast('❌ No se guardó el sentido de ' + codigo + ': ' + e.message, 'error');
+  }
+}
 // Ordena para que las caras de una misma estructura queden juntas (respeta el orden del filtro).
 function carOrdenar_(arr) {
   const grupos = {}, orden = [];
-  arr.forEach(v => { const k = v.estructura || ('#' + v.codigo); if (!grupos[k]) { grupos[k] = []; orden.push(grupos[k]); } grupos[k].push(v); });
+  arr.forEach(v => { const k = carKey_(v) || ('#' + v.codigo); if (!grupos[k]) { grupos[k] = []; orden.push(grupos[k]); } grupos[k].push(v); });
   return [].concat.apply([], orden);
 }
 // Tarjetas: si 2 o más caras de una estructura salen en la página, van juntas en un recuadro.
+// Columnas que caben en la galería (misma regla que .grid: tarjetas de 275 px mínimo y 14 px de espacio).
+var _carCols = 0;
+function carColumnas_() {
+  const c = document.getElementById('mainContent');
+  const w = (c && c.clientWidth) || window.innerWidth || 1200;
+  return Math.max(1, Math.floor((w + 14) / (275 + 14)));
+}
+window.addEventListener('resize', () => {
+  clearTimeout(window._carResizeT);
+  window._carResizeT = setTimeout(() => {
+    if (state.view === 'grid' && document.querySelector('.car-grupo') && carColumnas_() !== _carCols) render();
+  }, 250);
+});
 function carGrid_(page) {
   let h = '';
+  const cols = _carCols = carColumnas_();
   for (let i = 0; i < page.length;) {
-    const v = page[i], k = v.estructura;
+    const v = page[i], k = carKey_(v);
     let j = i + 1;
-    while (k && j < page.length && page[j].estructura === k) j++;
+    while (k && j < page.length && carKey_(page[j]) === k) j++;
     const run = page.slice(i, j);
     if (run.length < 2) { h += renderCard(v); i = j; continue; }
     const todas = carCaras_(v), vistos = {};
@@ -7196,17 +7253,19 @@ function carGrid_(page) {
     _carEnGrupo = true;
     let cards = '';
     try { cards = run.map(renderCard).join(''); } finally { _carEnGrupo = false; }
-    h += '<div class="car-grupo" style="grid-column:1/-1;border:1px solid var(--border);border-radius:14px;padding:10px 10px 12px;background:var(--surface)">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:0 2px 10px">' +
-        '<div style="font-size:13px;font-weight:700;color:var(--text)">🧱 Estructura · <span style="font-weight:600">' + esc(String(v.direccion || v.lugar || '').slice(0, 70)) + '</span></div>' +
+    // El recuadro ocupa solo las columnas de sus caras (2 caras = 2 columnas): así entran varias estructuras por fila.
+    const span = Math.min(run.length, cols);
+    h += '<div class="car-grupo" style="grid-column:span ' + span + ';min-width:0;border:1px solid var(--border);border-radius:14px;padding:8px 8px 10px;background:var(--surface)">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:0 2px 8px">' +
+        '<div style="font-size:12.5px;font-weight:700;color:var(--text);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1" title="' + esc(v.direccion || v.lugar || '') + '">🧱 ' + esc(String(v.direccion || v.lugar || '').slice(0, 70)) + '</div>' +
         '<div style="display:flex;align-items:center;gap:8px"><span style="font-size:11px;color:var(--muted)">' + todas.length + ' caras · ' + libres + ' libre' + (libres !== 1 ? 's' : '') + '</span>' +
         (carPuede_() ? carBtn_(v.codigo, 'Corregir caras') : '') + '</div></div>' +
-      '<div class="grid">' + cards + '</div>' +
+      '<div style="display:grid;grid-template-columns:repeat(' + span + ',minmax(0,1fr));gap:10px">' + cards + '</div>' +
       (ocultas.length ? '<div style="font-size:11px;color:var(--muted);margin:8px 2px 0">También en esta estructura: ' + ocultas.map(o => '<b style="color:var(--text)">' + esc(o.codigo) + '</b>' + (o.sentido ? ' (' + esc(o.sentido) + ')' : '') + ' · ' + carEstadoTxt_(o)).join(' · ') + '</div>' : '') +
       '</div>';
     i = j;
   }
-  return '<div class="grid">' + h + '</div>';
+  return '<div class="grid" style="grid-auto-flow:row dense">' + h + '</div>';
 }
 // Aviso al abrir un elemento libre: la otra cara también está libre → ofrecer la estructura completa.
 function carAvisoModal_(v) {
