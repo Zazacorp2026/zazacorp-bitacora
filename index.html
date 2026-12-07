@@ -7140,12 +7140,16 @@ function carEstiloFilaExcel_(row, x, nCols) {
     if (x.primera) c.border = Object.assign({}, c.border || {}, { top: { style: x.caras > 1 ? 'medium' : 'thin', color: { argb: x.caras > 1 ? 'FF1A2B4A' : 'FFD1D5DB' } } });
   }
 }
-async function decExportar() {
+async function decExportar(ctx) {
   if (!decPuede_()) return;
   showToast('⏳ Armando el Excel de decisiones…', 'info');
   try {
-    const filas = await decCargar_(true);
-    if (!filas) throw new Error('No se pudo leer la bitácora');
+    // (2026-12-07) Respeta el filtro (ciudad, tipo, búsqueda…) o la selección que hay en pantalla.
+    const cods = (ctx && EXPORT_CTX_[ctx]) ? new Set(EXPORT_CTX_[ctx].lista().map(v => String(v.codigo))) : null;
+    const todas = await decCargar_(true);
+    if (!todas) throw new Error('No se pudo leer la bitácora');
+    const filas = cods ? todas.filter(f => cods.has(String(f.codigo))) : todas;
+    if (!filas.length) { showToast('No hay elementos con el filtro actual', 'info'); return; }
     if (typeof ExcelJS === 'undefined') await cargarScript_(['https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js']);
     const txt = d => d === 'SE VA' ? 'Se va' : d === 'SE QUEDA' ? 'Se queda' : 'Pendiente';
     // Por ciudad y código; luego las caras de una misma estructura juntas (Cara A, Cara B).
@@ -7180,9 +7184,15 @@ async function decExportar() {
 // (2026-12-07) PPT de decisiones: 2 elementos por lámina, con foto. Primero los que se van, luego
 // los que se quedan y al final los pendientes; dentro, por ciudad. Las caras de una misma estructura
 // van en la misma lámina; los sueltos se emparejan con otro de la misma ciudad y decisión.
-function decMenuPPT_() {
+var _decPPTCods = null;
+function decMenuPPT_(ctx) {
   if (!decPuede_()) return;
   const viejo = document.getElementById('decMenuPPT'); if (viejo) viejo.remove();
+  // (2026-12-07) Respeta el filtro (ciudad, tipo, búsqueda…) o la selección que hay en pantalla.
+  const base = (ctx && EXPORT_CTX_[ctx]) ? EXPORT_CTX_[ctx].lista() : (DATA || []);
+  _decPPTCods = new Set(base.map(v => String(v.codigo)));
+  const n = d => base.filter(v => (decDe_(v) || '') === d).length;
+  const cnt = k => { const c = k === 'TODAS' ? base.length : n(k === 'PEND' ? '' : k); return c + (c === 1 ? ' elemento' : ' elementos'); };
   const m = document.createElement('div');
   m.id = 'decMenuPPT';
   m.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px';
@@ -7190,10 +7200,11 @@ function decMenuPPT_() {
   m.innerHTML = '<div style="width:340px;max-width:100%;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px;font-family:\'Space Grotesk\',sans-serif">' +
     '<div style="font-size:15px;font-weight:700;color:var(--text)">🖼️ PPT de decisiones</div>' +
     '<div style="font-size:12px;color:var(--muted);margin-top:2px">2 elementos por lámina, con foto. ¿Qué incluyo?</div>' +
-    op('SE VA', '🚫 Solo los que se van', 'En rojo', 'rgba(239,68,68,.5)') +
-    op('SE QUEDA', '✅ Solo los que se quedan', 'En verde', 'rgba(16,185,129,.5)') +
-    op('PEND', '⏳ Solo los pendientes', 'Sin decisión todavía', 'var(--border)') +
-    op('TODAS', '📋 Todas', 'Se van, se quedan y pendientes', 'var(--border)') +
+    '<div style="font-size:11px;color:var(--muted);margin-top:6px;padding:6px 8px;border:1px dashed var(--border);border-radius:8px">🔎 Con el filtro que tienes en pantalla: ' + base.length + (base.length === 1 ? ' elemento' : ' elementos') + '</div>' +
+    op('SE VA', '🚫 Solo los que se van', cnt('SE VA'), 'rgba(239,68,68,.5)') +
+    op('SE QUEDA', '✅ Solo los que se quedan', cnt('SE QUEDA'), 'rgba(16,185,129,.5)') +
+    op('PEND', '⏳ Solo los pendientes', cnt('PEND'), 'var(--border)') +
+    op('TODAS', '📋 Todas', cnt('TODAS'), 'var(--border)') +
     '<button onclick="document.getElementById(\'decMenuPPT\').remove()" style="display:block;width:100%;margin-top:10px;background:transparent;border:none;color:var(--muted);font-size:12px;cursor:pointer;font-family:inherit">Cancelar</button></div>';
   m.addEventListener('click', e => { if (e.target === m) m.remove(); });
   document.body.appendChild(m);
@@ -7226,8 +7237,8 @@ async function decExportarPPT(cual) {
     const filas = await decCargar_(true);
     if (!filas) throw new Error('No se pudo leer la bitácora');
     const ORDEN = ['SE VA', 'SE QUEDA', ''];
-    const elegidas = filas.filter(f => cual === 'TODAS' || (cual === 'PEND' ? !f.decision : f.decision === cual));
-    if (!elegidas.length) { showToast('No hay elementos con esa decisión', 'info'); return; }
+    const elegidas = filas.filter(f => (!_decPPTCods || _decPPTCods.has(String(f.codigo))) && (cual === 'TODAS' || (cual === 'PEND' ? !f.decision : f.decision === cual)));
+    if (!elegidas.length) { showToast('No hay elementos con esa decisión en el filtro actual', 'info'); return; }
     await insCargarPptxGenJS_();
     // Orden: decisión → ciudad → código; luego caras de la misma estructura juntas.
     const lista = [];
@@ -11089,7 +11100,7 @@ function toggleMenuExport(ev, ctx) {
       tile(icPDF, 'PDF', 'Para enviar', cfg.pdf, '#f87171') +
       tile(icXLS, 'Excel', 'Listado', cfg.xls, '#34d399') +
     '</div><div style="font-size:11px;color:var(--muted);margin-top:10px;text-align:center">' + n + (n === 1 ? ' elemento' : ' elementos') + ' · agrupados por ciudad</div>' +
-    (decPuede_() ? '<button onclick="document.getElementById(\'menuExportDisp\').remove();decExportar()" style="width:100%;margin-top:10px;background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.35);border-radius:10px;color:var(--text);font-size:12px;font-weight:700;padding:10px;cursor:pointer;font-family:inherit">📋 Excel de decisiones: se queda / se va<div style="font-size:10.5px;color:var(--muted);font-weight:500;margin-top:2px">Todo el inventario · pendientes incluidos</div></button>' + '<button onclick="document.getElementById(\'menuExportDisp\').remove();decMenuPPT_()" style="width:100%;margin-top:8px;background:rgba(251,146,60,.08);border:1px solid rgba(251,146,60,.4);border-radius:10px;color:var(--text);font-size:12px;font-weight:700;padding:10px;cursor:pointer;font-family:inherit">🖼️ PPT de decisiones: se queda / se va<div style="font-size:10.5px;color:var(--muted);font-weight:500;margin-top:2px">2 por lámina, con foto · eliges cuáles</div></button>' : '');
+    (decPuede_() ? '<button onclick="document.getElementById(\'menuExportDisp\').remove();decExportar(\'' + ctx + '\')" style="width:100%;margin-top:10px;background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.35);border-radius:10px;color:var(--text);font-size:12px;font-weight:700;padding:10px;cursor:pointer;font-family:inherit">📋 Excel de decisiones: se queda / se va<div style="font-size:10.5px;color:var(--muted);font-weight:500;margin-top:2px">Con el filtro que tienes · pendientes incluidos</div></button>' + '<button onclick="document.getElementById(\'menuExportDisp\').remove();decMenuPPT_(\'' + ctx + '\')" style="width:100%;margin-top:8px;background:rgba(251,146,60,.08);border:1px solid rgba(251,146,60,.4);border-radius:10px;color:var(--text);font-size:12px;font-weight:700;padding:10px;cursor:pointer;font-family:inherit">🖼️ PPT de decisiones: se queda / se va<div style="font-size:10.5px;color:var(--muted);font-weight:500;margin-top:2px">2 por lámina, con foto · con el filtro que tienes</div></button>' : '');
   document.body.appendChild(m);
   setTimeout(() => document.addEventListener('click', function cerrar(e) { const mm = document.getElementById('menuExportDisp'); if (mm && !mm.contains(e.target)) mm.remove(); document.removeEventListener('click', cerrar); }), 0);
 }
