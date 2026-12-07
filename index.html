@@ -1310,6 +1310,7 @@ function nxAplicarCfgPublica_(c) {
     USUARIOS_COTIZADOR_AUTORIZADOS.length = 0; (c.cotizador || []).forEach(n => USUARIOS_COTIZADOR_AUTORIZADOS.push(n));
     Object.keys(NX_GESTIONA_TAMBIEN).forEach(k => delete NX_GESTIONA_TAMBIEN[k]); Object.assign(NX_GESTIONA_TAMBIEN, c.gestiona || {});
     IA_USUARIOS_AUTORIZADOS.clear(); (c.ia || []).forEach(n => IA_USUARIOS_AUTORIZADOS.add(n));
+    CAR_USR = Array.isArray(c.caras) ? c.caras.slice() : null;
     Object.keys(QZ_APROBADORES_RESTRINGIDOS_FRONT).forEach(k => delete QZ_APROBADORES_RESTRINGIDOS_FRONT[k]); Object.assign(QZ_APROBADORES_RESTRINGIDOS_FRONT, c.aprobadores || {});
     c.usuarios.forEach(u => { if (u.ciudad) CG_CIUDAD_POR_EJECUTIVA[u.nombre] = u.ciudad; });
     CG_CLAVES_CIUDAD_ORDENADAS.length = 0; Object.keys(CG_CIUDAD_POR_EJECUTIVA).sort((a, b) => b.length - a.length).forEach(k => CG_CLAVES_CIUDAD_ORDENADAS.push(k));
@@ -1402,7 +1403,7 @@ function cfgPintarPermisos_() {
     (dis ? '' : '<select onchange="cfgPermAgregar_(' + i + ',\'' + campo + '\',this.value)" style="font-size:11.5px;background:transparent;border:1px dashed var(--accent);color:var(--accent);border-radius:6px;padding:2px 4px;font-family:inherit;cursor:pointer"><option value="">+ agregar</option>' + nombres.filter(n => n !== L[i].nombre && n !== 'JORGE' && !(arr || []).includes(n)).map(n => '<option value="' + esc(n) + '">' + esc(cfgTitulo_(n)) + '</option>').join('') + '</select>');
   let h = '<div style="font-size:12px;color:var(--muted);margin-bottom:10px;line-height:1.5"><b>Cotizador y Pipeline</b>: puede entrar a esos módulos (cada una ve lo suyo). <b>Ve su Wallet desde</b>: vacío = no lo ve; con un mes, ve solo sus comisiones desde ese mes. <b>Aprueba descuentos de</b>: puede aprobar sin tu PIN las cotizaciones con margen bajo de esas personas. <b>Actúa también como</b>: ve y gestiona lo de esa persona como si fuera suyo (cotizaciones, instalaciones, reservas, renovaciones y programación LED). Tú (Jorge) siempre tienes todo.</div>' +
     '<div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow-x:auto"><table style="width:100%;min-width:820px;border-collapse:collapse;font-size:12px">' +
-    '<thead><tr style="color:var(--muted);text-align:left">' + ['Usuario', 'Cotizador y Pipeline', 'Asistente IA', 'Ve su Wallet desde', 'Aprueba descuentos de', 'Actúa también como'].map(t => '<th style="padding:9px 8px;font-weight:600;border-bottom:1px solid var(--border);white-space:nowrap">' + t + '</th>').join('') + '</tr></thead><tbody>';
+    '<thead><tr style="color:var(--muted);text-align:left">' + ['Usuario', 'Cotizador y Pipeline', 'Asistente IA', 'Corrige caras', 'Ve su Wallet desde', 'Aprueba descuentos de', 'Actúa también como'].map(t => '<th style="padding:9px 8px;font-weight:600;border-bottom:1px solid var(--border);white-space:nowrap">' + t + '</th>').join('') + '</tr></thead><tbody>';
   L.forEach((u, i) => {
     if (!u.activo || !u.nombre) return;
     const esJ = u.nombre === 'JORGE', ro = !!u.soloLectura;
@@ -1410,6 +1411,7 @@ function cfgPintarPermisos_() {
     h += '<tr>' + td('<b style="color:var(--text)">' + esc(cfgTitulo_(u.nombre)) + '</b>' + (ro ? ' <span style="font-size:10.5px;color:var(--muted)">solo lectura</span>' : '')) +
       td('<div style="text-align:center">' + cfgChk_(esJ || u.cotizador, 'cfgUsrSet_(' + i + ',\'cotizador\',this.checked)', esJ || ro) + '</div>') +
       td('<div style="text-align:center">' + cfgChk_(esJ || u.ia, 'cfgUsrSet_(' + i + ',\'ia\',this.checked)', esJ) + '</div>') +
+      td('<div style="text-align:center" title="Puede unir, separar y poner el sentido (flujo / contraflujo) de las caras">' + cfgChk_(esJ || (!ro && u.caras), 'cfgUsrSet_(' + i + ',\'caras\',this.checked)', esJ || ro) + '</div>') +
       td(esJ ? '<span style="color:var(--muted)">Todo</span>' : '<input type="month" value="' + esc(u.walletDesde || '') + '" onchange="cfgUsrSet_(' + i + ',\'walletDesde\',this.value)" title="Vacío = no ve el Wallet. Con un mes: ve solo sus datos desde ese mes." style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:4px 6px;font-size:11.5px;font-family:inherit">' + (u.walletDesde ? ' <span onclick="cfgUsrSet_(' + i + ',\'walletDesde\',\'\');cfgPintar_()" title="Quitar" style="cursor:pointer;color:var(--muted)">✕</span>' : '')) +
       td(esJ ? '<span style="color:var(--muted)">Todas</span>' : chips(i, 'apruebaA', u.apruebaA, ro)) +
       td(chips(i, 'actuaComo', u.actuaComo, ro)) + '</tr>';
@@ -1491,6 +1493,10 @@ function cfgPintarReglas_() {
       sel('ledPausaQuien', 'Quién puede pausar y re-activar pautas LED', 'Botones ⏸ Pausar y ▶ RE-ACTIVAR de cada contrato en el módulo LED', [['DUENA_ADMIN', 'Ejecutiva dueña y administrador'], ['ADMIN', 'Solo administrador']])) +
     caja('🗂️ Depuración del inventario', 'Mientras esté encendido, Jorge y Yesenia marcan cada elemento "Se queda" o "Se va".',
       sw('decisionSeVa', 'Botones "Se queda / Se va"', 'Encendido: lo que "se va" queda bloqueado para reservas, contratos y renovaciones, y no sale en Disponibles ni en el Cotizador. Apagado: Nexus funciona como antes; las decisiones quedan guardadas en la bitácora y vuelven al encenderlo')) +
+    caja('🧱 Caras por estructura', 'Las caras de una misma estructura salen juntas en las tarjetas, con su sentido (flujo / contraflujo). Quién las corrige se elige en Permisos → "Corrige caras".',
+      '<div style="font-size:12px;color:var(--text);margin-bottom:6px">Traer lo que ya corregiste en la Central de Costos (una sola vez; no pisa lo corregido en Nexus):</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap"><input id="carUrlCentral" placeholder="Enlace de la hoja &quot;Zazacorp - Central de Costos&quot;" style="flex:1;min-width:240px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:8px 10px;font-size:12px;font-family:inherit">' +
+      '<button onclick="carImportar_()" style="padding:8px 14px;border-radius:8px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-weight:700;cursor:pointer;font-family:inherit">Traer caras</button></div>') +
     caja('📄 Orden de contratación', 'Se aplica al contratar o renovar vallas, LED y Scrolling. Las ejecutivas siempre deben subir el PDF (salvo bonificadas y canje).',
       sw('pdfOpcionalAdmin', 'El administrador puede contratar sin subir la orden (PDF)', 'Encendido: para ti el PDF es opcional. Apagado: también a ti se te pide el PDF')) +
     caja('🤝 Convenio ALACC (canje)', 'Pantallas que entran en el canje, su tarifa mensual y cuántos canjes pueden estar al aire a la vez en cada pantalla.',
@@ -6829,10 +6835,12 @@ function render() {
 
   const pages = Math.ceil(total / state.perPage);
   const start = (state.page - 1) * state.perPage;
-  const page  = filtered.slice(start, start + state.perPage);
+  // (2026-12-07) En tarjetas, las caras de una misma estructura van juntas.
+  const lista = state.view === 'grid' ? carOrdenar_(filtered) : filtered;
+  const page  = lista.slice(start, start + state.perPage);
 
   if (state.view === 'grid')
-    content.innerHTML = '<div class="grid">' + page.map(renderCard).join('') + '</div>' + renderPag(pages, total);
+    content.innerHTML = carGrid_(page) + renderPag(pages, total);
   else if (state.view === 'table')
     content.innerHTML = renderTable(page) + renderPag(pages, total);
   else
@@ -7007,6 +7015,8 @@ function decAbrir(codigo, decision) {
   if (!decPuede_()) return;
   const v = (DATA || []).find(x => x.codigo === codigo);
   if (!v) return;
+  // "Se queda" y "quitar la decisión" no bloquean nada: un clic y listo. Solo "Se va" pide confirmar (motivo y reservas que se cancelan).
+  if (decision !== 'SE VA') { decGuardarRapido_(codigo, decision, ''); return; }
   const apartados = [];
   if (decision === 'SE VA') {
     if (v.estado === 'RESERVADA' || isBlocked(codigo)) apartados.push('la reserva de ' + (v.cliente_reserva || '—') + ' (' + (v.ejecutiva_reserva || v.bloqueo_ejecutiva || '—') + ')');
@@ -7036,26 +7046,46 @@ function decAbrir(codigo, decision) {
     '</div></div>';
   document.body.appendChild(ov);
   ov.querySelector('#decNo').onclick = () => ov.remove();
-  ov.querySelector('#decSi').onclick = async () => {
-    const btn = ov.querySelector('#decSi'), err = ov.querySelector('#decErr');
+  ov.querySelector('#decSi').onclick = () => {
+    const err = ov.querySelector('#decErr');
     const motivo = decision === 'SE VA' ? ov.querySelector('#decMotivo').value.trim() : '';
     if (decision === 'SE VA' && !motivo) { err.textContent = 'Escribe el motivo'; return; }
-    btn.disabled = true; btn.textContent = 'Guardando…'; err.textContent = '';
-    try {
-      const r = await (await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'decGuardar', codigo, decision, motivo }) })).json();
-      if (!r || !r.ok) throw new Error((r && r.error) || 'No se pudo guardar');
-      DEC_MAP[codigo] = Object.assign({}, DEC_MAP[codigo] || { codigo }, { decision: r.decision, motivo: r.motivo, por: r.por, fecha: r.fecha });
-      v.se_va = r.decision === 'SE VA';
-      if (r.canceladas && r.canceladas.length) {
-        removeBloqueo(codigo);
-        if (v.estado === 'RESERVADA') { v.estado = 'DISPONIBLE'; v.cliente_reserva = ''; v.ejecutiva_reserva = ''; v.bloqueo_expira = ''; v.bloqueo_ejecutiva = ''; }
-        v.reserva2_cliente = ''; v.reserva2_ejecutiva = ''; v.prereserva2b_cliente = ''; v.prereserva2b_ejecutiva = '';
-      }
-      ov.remove(); render();
-      showToast(r.decision === 'SE VA' ? '🚫 ' + codigo + ' se va' + (r.canceladas.length ? ' · ' + r.canceladas.length + ' reserva(s) cancelada(s)' : '')
-        : r.decision === 'SE QUEDA' ? '✅ ' + codigo + ' se queda' : '↩️ ' + codigo + ' quedó pendiente', 'success');
-    } catch (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = 'Confirmar'; }
+    ov.remove();
+    decGuardarRapido_(codigo, decision, motivo);
   };
+}
+// (2026-12-07) Guardado al instante: la tarjeta cambia en el acto y el servidor guarda por detrás.
+// Si el servidor rechaza o no hay red, vuelve a como estaba y avisa.
+var _decGuardando = {};
+async function decGuardarRapido_(codigo, decision, motivo) {
+  const v = (DATA || []).find(x => x.codigo === codigo);
+  if (!v) return;
+  if (_decGuardando[codigo]) { showToast('⏳ Aún se está guardando ' + codigo, 'info'); return; }
+  _decGuardando[codigo] = true;
+  const antesMap = DEC_MAP[codigo] ? Object.assign({}, DEC_MAP[codigo]) : null, antesSeVa = v.se_va;
+  const yo = String(_usuarioActual || '').trim().toUpperCase();
+  DEC_MAP[codigo] = Object.assign({}, DEC_MAP[codigo] || { codigo }, decision === 'PENDIENTE' ? { decision: '', motivo: '', por: '', fecha: '' } : { decision, motivo, por: yo, fecha: '' });
+  v.se_va = decision === 'SE VA';
+  render();
+  showToast(decision === 'SE VA' ? '🚫 ' + codigo + ' se va' : decision === 'SE QUEDA' ? '✅ ' + codigo + ' se queda' : '↩️ ' + codigo + ' quedó pendiente', 'success');
+  try {
+    const r = await (await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'decGuardar', codigo, decision, motivo }) })).json();
+    if (!r || !r.ok) throw new Error((r && r.error) || 'No se pudo guardar');
+    DEC_MAP[codigo] = Object.assign({}, DEC_MAP[codigo] || { codigo }, { decision: r.decision, motivo: r.motivo, por: r.por, fecha: r.fecha });
+    v.se_va = r.decision === 'SE VA';
+    if (r.canceladas && r.canceladas.length) {
+      removeBloqueo(codigo);
+      if (v.estado === 'RESERVADA') { v.estado = 'DISPONIBLE'; v.cliente_reserva = ''; v.ejecutiva_reserva = ''; v.bloqueo_expira = ''; v.bloqueo_ejecutiva = ''; }
+      v.reserva2_cliente = ''; v.reserva2_ejecutiva = ''; v.prereserva2b_cliente = ''; v.prereserva2b_ejecutiva = '';
+      render();
+      showToast('🚫 ' + codigo + ' se va · ' + r.canceladas.length + ' reserva(s) cancelada(s) y avisada(s)', 'success');
+    }
+  } catch (e) {
+    if (antesMap) DEC_MAP[codigo] = antesMap; else delete DEC_MAP[codigo];
+    v.se_va = antesSeVa;
+    render();
+    showToast('❌ No se guardó la decisión de ' + codigo + ': ' + e.message, 'error');
+  } finally { delete _decGuardando[codigo]; }
 }
 async function decExportar() {
   if (!decPuede_()) return;
@@ -7084,6 +7114,240 @@ async function decExportar() {
     XLSX.utils.book_append_sheet(wb, res, 'Resumen');
     XLSX.writeFile(wb, 'ZAZANEXUS_Decisiones_' + fechaLocalISO_() + '.xlsx');
     showToast('✅ Excel listo: ' + cuenta('') + ' pendientes · ' + cuenta('SE VA') + ' se van · ' + cuenta('SE QUEDA') + ' se quedan', 'success');
+  } catch (e) { showToast('❌ ' + e.message, 'error'); }
+}
+
+// ══════════════════════════════════════════════════════════════
+//  (2026-12-07) CARAS POR ESTRUCTURA — flujo / contraflujo
+//  Cada elemento trae del servidor: estructura (a qué estructura pertenece), sentido y hacia.
+//  En la vista de tarjetas las caras de una misma estructura salen juntas. Corrigen JORGE y
+//  quien tenga "Corrige caras" en Configuración > Permisos (de fábrica, YESENIA). BITÁCORA no se toca.
+// ══════════════════════════════════════════════════════════════
+// var (no let/const): render() puede correr antes de que el script llegue a esta línea.
+var CAR_USR = null, _carIdx = null, _carIdxData = null, _carIdxLen = -1, _carEnGrupo = false, _carEdit = null;
+var CAR_SENT = { 'Flujo': ['➡️', '#60a5fa'], 'Contraflujo': ['⬅️', '#a78bfa'], 'Parterre central': ['⇄', '#2dd4bf'] };
+function carPuede_() {
+  const u = String(_usuarioActual || '').trim().toUpperCase();
+  if (!u) return false;
+  try { if (typeof isReadOnly === 'function' && isReadOnly()) return false; } catch (e) {}
+  return u === 'JORGE' || (CAR_USR || ['JORGE', 'YESENIA']).indexOf(u) >= 0;
+}
+function carInvalidar_() { _carIdxData = null; }
+function carIdx_() {
+  if (_carIdxData !== DATA || _carIdxLen !== (DATA || []).length) {
+    _carIdx = {};
+    (DATA || []).forEach(v => { if (v && v.estructura) (_carIdx[v.estructura] = _carIdx[v.estructura] || []).push(v); });
+    _carIdxData = DATA; _carIdxLen = (DATA || []).length;
+  }
+  return _carIdx;
+}
+function carCaras_(v) { return (v && v.estructura && carIdx_()[v.estructura]) || (v ? [v] : []); }
+function carFecha_(iso) {
+  const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return '';
+  return +m[3] + '-' + ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][+m[2] - 1] + '-' + m[1];
+}
+function carLibre_(o) { return o.estado === 'DISPONIBLE' && !isBlocked(o.codigo) && !decSeVa_(o); }
+function carEstadoTxt_(o) {
+  if (decSeVa_(o)) return '🚫 se va';
+  if (carLibre_(o)) return '🟢 libre';
+  if (o.estado === 'CONTRATADA') return '🔴 contratada' + (o.termino ? ' hasta ' + carFecha_(o.termino) : '');
+  return '🟡 reservada';
+}
+function carTag_(v) {
+  const s = CAR_SENT[v.sentido];
+  if (!s) return '';
+  return '<span style="display:inline-flex;align-items:center;gap:3px;font-size:10px;font-weight:700;padding:2px 7px;border-radius:6px;background:' + s[1] + '1f;border:1px solid ' + s[1] + '66;color:' + s[1] + '">' + s[0] + ' ' + esc(v.sentido) + (v.hacia ? ' · ' + esc(v.hacia) : '') + '</span>';
+}
+function carBtn_(codigo, txt) {
+  return '<button onclick="event.stopPropagation();carAbrir(\'' + esc(codigo) + '\')" title="Corregir caras y sentido" style="font-size:10px;padding:2px 7px;border-radius:6px;background:transparent;border:1px dashed var(--border);color:var(--muted);cursor:pointer;font-family:inherit">✏️ ' + txt + '</button>';
+}
+// Línea dentro de la tarjeta: sentido + (si la estructura no se ve completa) estado de la otra cara.
+function carLinea_(v) {
+  const otras = carCaras_(v).filter(o => o.codigo !== v.codigo);
+  const tag = carTag_(v);
+  const otrasTxt = (!_carEnGrupo && otras.length)
+    ? '<div style="font-size:10px;color:var(--muted);margin-top:3px;line-height:1.4">🧱 ' + (otras.length > 1 ? 'Otras caras' : 'Otra cara') + ': ' +
+      otras.slice(0, 3).map(o => '<b style="color:var(--text)">' + esc(o.codigo) + '</b>' + (o.sentido ? ' (' + esc(o.sentido) + ')' : '') + ' · ' + carEstadoTxt_(o)).join(' · ') + (otras.length > 3 ? ' · +' + (otras.length - 3) : '') + '</div>'
+    : '';
+  const btn = (!_carEnGrupo && carPuede_()) ? carBtn_(v.codigo, 'Caras') : '';
+  if (!tag && !otrasTxt && !btn) return '';
+  return '<div style="margin:4px 0 6px"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' + tag + btn + '</div>' + otrasTxt + '</div>';
+}
+// Ordena para que las caras de una misma estructura queden juntas (respeta el orden del filtro).
+function carOrdenar_(arr) {
+  const grupos = {}, orden = [];
+  arr.forEach(v => { const k = v.estructura || ('#' + v.codigo); if (!grupos[k]) { grupos[k] = []; orden.push(grupos[k]); } grupos[k].push(v); });
+  return [].concat.apply([], orden);
+}
+// Tarjetas: si 2 o más caras de una estructura salen en la página, van juntas en un recuadro.
+function carGrid_(page) {
+  let h = '';
+  for (let i = 0; i < page.length;) {
+    const v = page[i], k = v.estructura;
+    let j = i + 1;
+    while (k && j < page.length && page[j].estructura === k) j++;
+    const run = page.slice(i, j);
+    if (run.length < 2) { h += renderCard(v); i = j; continue; }
+    const todas = carCaras_(v), vistos = {};
+    run.forEach(o => vistos[o.codigo] = 1);
+    const ocultas = todas.filter(o => !vistos[o.codigo]);
+    const libres = todas.filter(carLibre_).length;
+    _carEnGrupo = true;
+    let cards = '';
+    try { cards = run.map(renderCard).join(''); } finally { _carEnGrupo = false; }
+    h += '<div class="car-grupo" style="grid-column:1/-1;border:1px solid var(--border);border-radius:14px;padding:10px 10px 12px;background:var(--surface)">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:0 2px 10px">' +
+        '<div style="font-size:13px;font-weight:700;color:var(--text)">🧱 Estructura · <span style="font-weight:600">' + esc(String(v.direccion || v.lugar || '').slice(0, 70)) + '</span></div>' +
+        '<div style="display:flex;align-items:center;gap:8px"><span style="font-size:11px;color:var(--muted)">' + todas.length + ' caras · ' + libres + ' libre' + (libres !== 1 ? 's' : '') + '</span>' +
+        (carPuede_() ? carBtn_(v.codigo, 'Corregir caras') : '') + '</div></div>' +
+      '<div class="grid">' + cards + '</div>' +
+      (ocultas.length ? '<div style="font-size:11px;color:var(--muted);margin:8px 2px 0">También en esta estructura: ' + ocultas.map(o => '<b style="color:var(--text)">' + esc(o.codigo) + '</b>' + (o.sentido ? ' (' + esc(o.sentido) + ')' : '') + ' · ' + carEstadoTxt_(o)).join(' · ') + '</div>' : '') +
+      '</div>';
+    i = j;
+  }
+  return '<div class="grid">' + h + '</div>';
+}
+// Aviso al abrir un elemento libre: la otra cara también está libre → ofrecer la estructura completa.
+function carAvisoModal_(v) {
+  if (!v || !carLibre_(v)) return;
+  const libres = carCaras_(v).filter(o => o.codigo !== v.codigo && carLibre_(o));
+  if (!libres.length) return;
+  const body = document.getElementById('modalBody');
+  if (!body) return;
+  const d = document.createElement('div');
+  d.style.cssText = 'margin:0 0 10px;padding:8px 10px;border-radius:8px;background:rgba(16,185,129,.1);border:1px solid rgba(16,185,129,.35);font-size:12px;color:#34d399;line-height:1.45';
+  d.innerHTML = '💡 ' + (libres.length === 1 ? 'La otra cara de esta estructura también está libre: ' : 'Otras caras de esta estructura también están libres: ') +
+    libres.map(o => '<b>' + esc(o.codigo) + '</b>' + (o.sentido ? ' (' + esc(o.sentido) + ')' : '')).join(', ') + '. ¿La ofreces también?';
+  body.insertBefore(d, body.firstChild);
+}
+
+// ── Ventana "Corregir caras" ──
+function carDist_(a, b) {
+  const la1 = parseFloat(String(a.lat).replace(',', '.')), lo1 = parseFloat(String(a.lon != null ? a.lon : a.lng).replace(',', '.'));
+  const la2 = parseFloat(String(b.lat).replace(',', '.')), lo2 = parseFloat(String(b.lon != null ? b.lon : b.lng).replace(',', '.'));
+  if (![la1, lo1, la2, lo2].every(isFinite) || (!la1 && !lo1) || (!la2 && !lo2)) return Infinity;
+  const r = Math.PI / 180, x = (lo2 - lo1) * r * Math.cos((la1 + la2) / 2 * r), y = (la2 - la1) * r;
+  return Math.sqrt(x * x + y * y) * 6371000;
+}
+function carAbrir(codigo) {
+  if (!carPuede_()) return;
+  const v = (DATA || []).find(x => x.codigo === codigo);
+  if (!v) return;
+  _carEdit = { base: codigo, grupo: carCaras_(v).map(o => o.codigo), sueltas: [], caras: {} };
+  carCaras_(v).forEach(o => { _carEdit.caras[o.codigo] = { sentido: o.sentido || '', hacia: o.hacia || '' }; });
+  let ov = document.getElementById('carOverlay');
+  if (!ov) {
+    ov = document.createElement('div');
+    ov.id = 'carOverlay';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:10060;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px';
+    ov.onclick = e => { if (e.target === ov) carCerrar_(); };
+    document.body.appendChild(ov);
+  }
+  carPintar_();
+}
+function carCerrar_() { const ov = document.getElementById('carOverlay'); if (ov) ov.remove(); _carEdit = null; }
+function carPorCodigo_(c) { return (DATA || []).find(x => x.codigo === c); }
+function carPintar_() {
+  const ov = document.getElementById('carOverlay');
+  if (!ov || !_carEdit) return;
+  const E = _carEdit, base = carPorCodigo_(E.base) || carPorCodigo_(E.grupo[0]) || {};
+  const foto = o => { const f = cldOptimizar(localStorage.getItem('zz_foto_' + o.codigo) || o.foto, 420); return f ? '<img src="' + f + '" alt="" style="width:100%;height:100%;object-fit:cover">' : '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--muted);font-size:12px">📷 Sin foto</div>'; };
+  const inp = 'background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:7px 8px;font-size:12px;font-family:inherit;width:100%;box-sizing:border-box';
+  const caraHTML = c => {
+    const o = carPorCodigo_(c) || { codigo: c }, d = E.caras[c] || { sentido: '', hacia: '' };
+    return '<div style="border:1px solid var(--border);border-radius:10px;padding:8px;background:var(--surface2)">' +
+      '<div style="height:150px;border-radius:8px;overflow:hidden;background:var(--surface)">' + foto(o) + '</div>' +
+      '<div style="margin:6px 0 2px"><b style="font-size:13px;white-space:nowrap">' + esc(c) + '</b> <span style="font-size:10.5px;color:var(--muted)">' + carEstadoTxt_(o) + '</span></div>' +
+      '<div style="font-size:11px;color:var(--muted);margin-bottom:6px;min-height:28px">' + esc(String(o.direccion || '').slice(0, 80)) + '</div>' +
+      '<select onchange="_carEdit.caras[\'' + esc(c) + '\'].sentido=this.value" style="' + inp + ';margin-bottom:5px">' +
+        ['', 'Flujo', 'Contraflujo', 'Parterre central'].map(s => '<option value="' + s + '"' + (d.sentido === s ? ' selected' : '') + '>' + (s ? (CAR_SENT[s][0] + ' ' + s) : 'Sentido sin definir') + '</option>').join('') + '</select>' +
+      '<input value="' + esc(d.hacia) + '" maxlength="40" placeholder="Hacia dónde mira (opcional)" oninput="_carEdit.caras[\'' + esc(c) + '\'].hacia=this.value" style="' + inp + '">' +
+      (E.grupo.length > 1 ? '<button onclick="carSeparar_(\'' + esc(c) + '\')" style="margin-top:6px;width:100%;font-size:11px;padding:5px;border-radius:7px;background:transparent;border:1px solid var(--border);color:var(--muted);cursor:pointer;font-family:inherit">✂️ Separar de esta estructura</button>' : '') +
+      '</div>';
+  };
+  // Sugeridas: las más cercanas por GPS (hasta 300 m) que no están en el grupo
+  const enGrupo = {}; E.grupo.forEach(c => enGrupo[c] = 1);
+  const cerca = (DATA || []).filter(o => o && o.codigo && !enGrupo[o.codigo])
+    .map(o => ({ o, d: carDist_(base, o) })).filter(x => x.d <= 300).sort((a, b) => a.d - b.d).slice(0, 6);
+  const sug = cerca.map(x => '<div style="display:flex;align-items:center;gap:8px;padding:6px;border:1px solid var(--border);border-radius:8px">' +
+      '<div style="width:56px;height:40px;border-radius:6px;overflow:hidden;flex-shrink:0;background:var(--surface2)">' + foto(x.o) + '</div>' +
+      '<div style="flex:1;min-width:0;font-size:11.5px"><b>' + esc(x.o.codigo) + '</b> <span style="color:var(--muted)">· ' + Math.round(x.d) + ' m</span><div style="color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(x.o.direccion || '') + '</div></div>' +
+      '<button onclick="carUnir_(\'' + esc(x.o.codigo) + '\')" style="font-size:11px;padding:5px 9px;border-radius:7px;background:transparent;border:1px solid var(--accent);color:var(--accent);cursor:pointer;font-family:inherit">+ Unir</button></div>').join('');
+  ov.innerHTML = '<div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;max-width:760px;width:100%;max-height:92vh;overflow:auto;padding:16px 16px 14px;box-shadow:0 10px 40px rgba(0,0,0,.5)">' +
+    '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:10px"><div><div style="font-size:15px;font-weight:800">🧱 Corregir caras</div>' +
+      '<div style="font-size:11.5px;color:var(--muted)">' + esc(String(base.direccion || '').slice(0, 80)) + ' · mira las fotos y elige el sentido de cada cara</div></div>' +
+      '<button onclick="carCerrar_()" style="background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer">✕</button></div>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px">' + E.grupo.map(caraHTML).join('') + '</div>' +
+    (E.sueltas.length ? '<div style="font-size:11.5px;color:#fbbf24;margin-top:8px">Quedarán como estructura aparte: ' + E.sueltas.map(c => '<b>' + esc(c) + '</b> <a href="#" onclick="event.preventDefault();carUnir_(\'' + esc(c) + '\')" style="color:var(--accent)">deshacer</a>').join(' · ') + '</div>' : '') +
+    '<div style="margin-top:14px;font-size:12px;font-weight:700">➕ Unir otra cara</div>' +
+    '<div style="font-size:11px;color:var(--muted);margin:2px 0 6px">Las más cercanas por GPS. Si no aparece, escribe el código.</div>' +
+    (sug ? '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px;margin-bottom:6px">' + sug + '</div>' : '<div style="font-size:11px;color:var(--muted);margin-bottom:6px">No hay otros elementos a menos de 300 m.</div>') +
+    '<div style="display:flex;gap:6px"><input id="carCodigoNuevo" list="carCodigos" placeholder="Código de la cara" style="' + inp + ';flex:1;text-transform:uppercase"><button onclick="carUnir_(document.getElementById(\'carCodigoNuevo\').value)" style="font-size:12px;padding:7px 12px;border-radius:8px;background:transparent;border:1px solid var(--accent);color:var(--accent);cursor:pointer;font-family:inherit">+ Unir</button></div>' +
+    '<datalist id="carCodigos">' + (DATA || []).filter(o => o && o.codigo && !enGrupo[o.codigo]).map(o => '<option value="' + esc(o.codigo) + '">').join('') + '</datalist>' +
+    '<div id="carErr" style="font-size:11.5px;color:#f87171;margin-top:8px;min-height:14px"></div>' +
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px;flex-wrap:wrap">' +
+      '<span style="font-size:10.5px;color:var(--muted)">No cambia la BITÁCORA ni los contratos.</span>' +
+      '<div style="display:flex;gap:8px"><button onclick="carCerrar_()" style="background:transparent;border:1px solid var(--border);border-radius:8px;color:var(--text);padding:9px 14px;cursor:pointer;font-family:inherit">Cancelar</button>' +
+      '<button id="carGuardarBtn" onclick="carGuardar_()" style="background:var(--accent);border:none;border-radius:8px;color:#000;font-weight:800;padding:9px 16px;cursor:pointer;font-family:inherit">Guardar</button></div></div>' +
+    '</div>';
+}
+function carUnir_(codigo) {
+  const E = _carEdit; if (!E) return;
+  const c = String(codigo || '').trim().toUpperCase();
+  const o = (DATA || []).find(x => String(x.codigo).trim().toUpperCase() === c);
+  const err = document.getElementById('carErr');
+  if (!o) { if (err) err.textContent = 'No existe el código ' + c; return; }
+  if (E.grupo.indexOf(o.codigo) >= 0) { if (err) err.textContent = o.codigo + ' ya está en esta estructura'; return; }
+  if (E.grupo.length >= 12) { if (err) err.textContent = 'Máximo 12 caras por estructura'; return; }
+  E.grupo.push(o.codigo);
+  E.sueltas = E.sueltas.filter(x => x !== o.codigo);
+  if (!E.caras[o.codigo]) E.caras[o.codigo] = { sentido: o.sentido || '', hacia: o.hacia || '' };
+  carPintar_();
+}
+function carSeparar_(codigo) {
+  const E = _carEdit; if (!E || E.grupo.length < 2) return;
+  E.grupo = E.grupo.filter(x => x !== codigo);
+  if (E.sueltas.indexOf(codigo) < 0) E.sueltas.push(codigo);
+  carPintar_();
+}
+// Guarda al instante en pantalla; el servidor confirma por detrás (si falla, vuelve atrás y avisa).
+async function carGuardar_() {
+  const E = _carEdit; if (!E) return;
+  const todos = E.grupo.concat(E.sueltas);
+  const antes = {};
+  todos.forEach(c => { const o = carPorCodigo_(c); if (o) antes[c] = { estructura: o.estructura, sentido: o.sentido, hacia: o.hacia }; });
+  const nombre = E.grupo.length === 1 ? E.grupo[0] : E.grupo.slice().map(c => String(c).trim().toUpperCase()).sort().join(' + ');
+  const aplicar = (c, est) => { const o = carPorCodigo_(c); if (!o) return; const d = E.caras[c] || {}; o.estructura = 'M:' + String(est).trim().toUpperCase(); o.sentido = d.sentido || ''; o.hacia = String(d.hacia || '').trim().slice(0, 40); };
+  E.grupo.forEach(c => aplicar(c, nombre));
+  E.sueltas.forEach(c => aplicar(c, String(c).trim().toUpperCase()));
+  const envio = { action: 'carGuardar', grupo: E.grupo.slice(), sueltas: E.sueltas.slice(), caras: {} };
+  todos.forEach(c => { envio.caras[c] = { sentido: (E.caras[c] || {}).sentido || '', hacia: String((E.caras[c] || {}).hacia || '').trim() }; });
+  carCerrar_(); carInvalidar_(); render();
+  showToast('🧱 Caras guardadas', 'success');
+  try {
+    const r = await (await fetch(API_URL, { method: 'POST', body: JSON.stringify(envio) })).json();
+    if (!r || !r.ok) throw new Error((r && r.error) || 'No se pudo guardar');
+    (r.cambios || []).forEach(x => { const o = (DATA || []).find(v => String(v.codigo).trim().toUpperCase() === x.codigo); if (o) { o.estructura = x.estructura; o.sentido = x.sentido; o.hacia = x.hacia; } });
+    carInvalidar_(); render();
+  } catch (e) {
+    Object.keys(antes).forEach(c => { const o = carPorCodigo_(c); if (o) Object.assign(o, antes[c]); });
+    carInvalidar_(); render();
+    showToast('❌ No se guardaron las caras: ' + e.message, 'error');
+  }
+}
+// Configuración (solo Jorge): traer una vez lo corregido en la Central de Costos.
+async function carImportar_() {
+  const url = (document.getElementById('carUrlCentral') || {}).value || '';
+  if (!/[-\w]{25,}/.test(url)) { showToast('Pega el enlace de la hoja "Zazacorp - Central de Costos"', 'error'); return; }
+  const pin = await cfgPedirPin_('Traer caras de la Central de Costos');
+  if (!pin) return;
+  showToast('⏳ Trayendo caras de la Central…', 'info');
+  try {
+    const r = await (await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'carImportarCentral', url: url.trim(), pin: pin }) })).json();
+    if (!r || !r.ok) throw new Error((r && r.error) || 'No se pudo traer');
+    showToast('✅ ' + r.unidas + ' caras agrupadas y ' + r.sentidos + ' con sentido' + (r.saltadas ? ' · ' + r.saltadas + ' ya corregidas en Nexus no se tocaron' : ''), 'success');
+    try { fetchFresh(); } catch (e) {}
   } catch (e) { showToast('❌ ' + e.message, 'error'); }
 }
 
@@ -7153,7 +7417,7 @@ function renderCard(v) {
       '<div class="card-header"><div class="card-codigo">' + v.codigo + '</div>' + (esProximaDisp ? badgeEstado : '<div class="estado-badge ' + (bloqueo ? 'eb-RESERVADA' : ec(v.estado)) + '">' + (bloqueo ? 'RESERVADA' : v.estado) + '</div>') + '</div>' +
       '<div class="card-dir">' + esc(v.direccion) + '</div>' +
       '<div class="card-meta"><span class="meta-tag">' + v.tipo + '</span>' + (esc(v.medidas) ? '<span class="meta-tag">' + esc(v.medidas) + '</span>' : '') + '<span class="meta-tag">' + esc(v.lugar) + '</span></div>' +
-      aHtml + visBadge_(v) + decBadge_(v) + decFila_(v) +
+      aHtml + visBadge_(v) + decBadge_(v) + decFila_(v) + carLinea_(v) +
       (v.estado === 'CONTRATADA' && esc(v.reserva2_cliente) ? '<div style="font-size:9px;color:#818cf8;font-weight:600;margin-bottom:4px">🔄 Pre-reservada: ' + esc(v.reserva2_cliente) + (esc(v.prereserva2b_cliente) ? ' (+1 en cola)' : '') + '</div>' : '') +
       (v.estado === 'RESERVADA' && esc(v.reserva2_cliente) ? '<div style="font-size:9px;color:#818cf8;font-weight:600;margin-bottom:4px">🔔 2ª reserva en cola: ' + esc(v.reserva2_cliente) + (esc(v.reserva2_ejecutiva) ? ' (' + esc(v.reserva2_ejecutiva) + ')' : '') + '</div>' : '') +
       (v.estado === 'CONTRATADA' && v.termino && !v.alerta ? (function(){
@@ -7740,6 +8004,7 @@ function openModal(codigo) {
     existingBody.appendChild(editCont);
     }
   }
+  try { carAvisoModal_(v); } catch (e) {}
   document.getElementById('modalOverlay').classList.add('open');
   // Pre-llenar ejecutiva con el usuario logueado
   setTimeout(function() {
