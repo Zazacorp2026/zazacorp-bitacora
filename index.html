@@ -6975,7 +6975,17 @@ function visConfirmar_(codigos, playerIds) {
 var DEC_USUARIOS_ = ['JORGE', 'YESENIA'];
 var DEC_MAP = {}, _decCargado = false, DEC_MOTIVO_DEF = 'Permiso municipal no se renueva';
 function decActiva_() { return (window.NX_REGLAS_PUB || {}).decisionSeVa !== false; }
-function decSeVa_(v) { return !!(v && v.se_va) && decActiva_(); }  // apagado en Configuración = como si no existiera
+function decSeVa_(v) { return !!(v && (v.se_va || (DEC_MAP[v.codigo] && DEC_MAP[v.codigo].decision === 'SE VA'))) && decActiva_(); }
+// Antes de abrir cualquier ventana de reservar / contratar / renovar / pre-reservar: si "se va", no se abre.
+function decBloqueaAbrir_(codigo) {
+  const v = (DATA || []).find(x => String(x.codigo).trim() === String(codigo).trim());
+  if (!v || !decSeVa_(v)) return false;
+  showToast('🚫 ' + v.codigo + ' se va: no admite reservas, contratos ni renovaciones nuevas', 'error');
+  return true;
+}
+function decAvisoModal_() {
+  return '<div style="margin:0 0 10px;padding:10px 12px;border-radius:8px;background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.45);color:#f87171;font-size:12.5px;font-weight:700;line-height:1.45">🚫 Este elemento SE VA: no admite reservas, contrataciones, pre-reservas ni renovaciones nuevas.<div style="font-weight:500;margin-top:2px">Si tiene contrato vigente, sigue hasta su fecha de fin. Para dudas, habla con Jorge o Yesenia.</div></div>';
+}  // apagado en Configuración = como si no existiera
 function decPuede_() { return decActiva_() && DEC_USUARIOS_.indexOf(String(_usuarioActual || '').trim().toUpperCase()) >= 0; }
 function decDe_(v) { const d = DEC_MAP[v.codigo]; return d && d.decision ? d.decision : (v.se_va ? 'SE VA' : ''); }
 async function decCargar_(forzar) {
@@ -7087,32 +7097,71 @@ async function decGuardarRapido_(codigo, decision, motivo) {
     showToast('❌ No se guardó la decisión de ' + codigo + ': ' + e.message, 'error');
   } finally { delete _decGuardando[codigo]; }
 }
+// (2026-12-07) Excel agrupado por estructura: las caras de una misma estructura quedan juntas,
+// con número de estructura, letra de cara (A, B… según el código, contando TODAS las caras de la
+// estructura aunque no se exporten todas) y sentido. inicio = último número de estructura ya usado.
+function carOrdenExcel_(lista, codigoDe, inicio) {
+  const grupos = {}, orden = [];
+  lista.forEach(it => {
+    const c = codigoDe(it), v = carPorCodigo_(c) || { codigo: c };
+    const k = carKey_(v) || ('#' + c);
+    if (!grupos[k]) { grupos[k] = []; orden.push(grupos[k]); }
+    grupos[k].push({ it, v });
+  });
+  const out = [];
+  orden.forEach((g, gi) => {
+    const todas = carCaras_(g[0].v).map(o => String(o.codigo)).sort();
+    g.sort((a, b) => todas.indexOf(String(a.v.codigo)) - todas.indexOf(String(b.v.codigo)));
+    g.forEach((x, j) => {
+      const pos = todas.indexOf(String(x.v.codigo));
+      out.push({ it: x.it, v: x.v, est: (inicio || 0) + gi + 1, caras: todas.length,
+        cara: todas.length > 1 && pos >= 0 ? 'Cara ' + String.fromCharCode(65 + pos) : 'Única',
+        sentido: x.v.sentido || 'Por definir', primera: j === 0 });
+    });
+  });
+  return out;
+}
+// Fondo por estructura (alterna blanco / gris) y línea arriba al empezar cada estructura de 2+ caras.
+function carEstiloFilaExcel_(row, x, nCols) {
+  for (let i = 1; i <= nCols; i++) {
+    const c = row.getCell(i);
+    if (x.est % 2 === 0) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEEF1F6' } };
+    if (x.primera) c.border = Object.assign({}, c.border || {}, { top: { style: x.caras > 1 ? 'medium' : 'thin', color: { argb: x.caras > 1 ? 'FF1A2B4A' : 'FFD1D5DB' } } });
+  }
+}
 async function decExportar() {
   if (!decPuede_()) return;
   showToast('⏳ Armando el Excel de decisiones…', 'info');
   try {
     const filas = await decCargar_(true);
     if (!filas) throw new Error('No se pudo leer la bitácora');
-    if (typeof XLSX === 'undefined') await cargarScript_(['https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js']);
+    if (typeof ExcelJS === 'undefined') await cargarScript_(['https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js']);
     const txt = d => d === 'SE VA' ? 'Se va' : d === 'SE QUEDA' ? 'Se queda' : 'Pendiente';
-    const orden = { '': 0, 'SE VA': 1, 'SE QUEDA': 2 };
-    const lista = filas.slice().sort((a, b) => (orden[a.decision] || 0) - (orden[b.decision] || 0) || String(a.lugar).localeCompare(String(b.lugar)) || String(a.codigo).localeCompare(String(b.codigo)));
-    const aoa = [['Código', 'Ciudad', 'Tipo', 'Dirección', 'Ubicación en Maps', 'Estado', 'Cliente actual', 'Fin de contrato', 'Decisión', 'Motivo', 'Decidió', 'Fecha de la decisión']];
-    lista.forEach(f => {
+    // Por ciudad y código; luego las caras de una misma estructura juntas (Cara A, Cara B).
+    const base = filas.slice().sort((a, b) => String(a.lugar).localeCompare(String(b.lugar)) || String(a.codigo).localeCompare(String(b.codigo)));
+    const lista = carOrdenExcel_(base, f => f.codigo, 0);
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Decisiones', { views: [{ state: 'frozen', ySplit: 1 }] });
+    const cols = [['Estructura', 11], ['Cara', 9], ['Sentido', 16], ['Código', 18], ['Ciudad', 14], ['Tipo', 16], ['Dirección', 45], ['Ubicación en Maps', 16], ['Estado', 13], ['Cliente actual', 30], ['Fin de contrato', 14], ['Decisión', 11], ['Motivo', 32], ['Decidió', 10], ['Fecha de la decisión', 17]];
+    ws.columns = cols.map(c => ({ width: c[1] }));
+    const hdr = ws.getRow(1);
+    cols.forEach((c, i) => { const cell = hdr.getCell(i + 1); cell.value = c[0]; cell.font = { bold: true, color: { argb: 'FFFFFFFF' } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1A2B4A' } }; });
+    lista.forEach((x, i) => {
+      const f = x.it, r = ws.getRow(i + 2);
       const maps = (f.lat && f.lon) ? 'https://www.google.com/maps?q=' + f.lat + ',' + f.lon : '';
-      aoa.push([f.codigo, f.lugar, f.tipo, f.direccion, maps ? 'Ver en Maps' : 'Sin coordenadas', f.estado, f.cliente || '—', f.termino || '—', txt(f.decision), f.motivo, f.por, f.fecha]);
+      r.values = [x.est, x.cara, x.sentido, f.codigo, f.lugar, f.tipo, f.direccion, maps ? { text: 'Ver en Maps', hyperlink: maps } : 'Sin coordenadas', f.estado, f.cliente || '—', f.termino || '—', txt(f.decision), f.motivo, f.por, f.fecha];
+      if (maps) r.getCell(8).font = { color: { argb: 'FFF47B20' }, underline: true };
+      const col = f.decision === 'SE VA' ? 'FFDC2626' : f.decision === 'SE QUEDA' ? 'FF059669' : 'FF6B7280';
+      r.getCell(12).font = { bold: true, color: { argb: col } };
+      carEstiloFilaExcel_(r, x, cols.length);
     });
-    const ws = XLSX.utils.aoa_to_sheet(aoa);
-    lista.forEach((f, i) => { if (f.lat && f.lon) { const c = ws[XLSX.utils.encode_cell({ r: i + 1, c: 4 })]; c.l = { Target: 'https://www.google.com/maps?q=' + f.lat + ',' + f.lon }; } });
-    ws['!cols'] = [{wch:18},{wch:14},{wch:16},{wch:45},{wch:16},{wch:13},{wch:30},{wch:14},{wch:11},{wch:32},{wch:10},{wch:17}];
-    ws['!autofilter'] = { ref: 'A1:L' + aoa.length };
+    ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: lista.length + 1, column: cols.length } };
     const cuenta = d => filas.filter(f => f.decision === d).length;
-    const res = XLSX.utils.aoa_to_sheet([['Decisión', 'Elementos'], ['Pendiente', cuenta('')], ['Se va', cuenta('SE VA')], ['Se queda', cuenta('SE QUEDA')], ['Total', filas.length]]);
-    res['!cols'] = [{wch:14},{wch:10}];
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Decisiones');
-    XLSX.utils.book_append_sheet(wb, res, 'Resumen');
-    XLSX.writeFile(wb, 'ZAZANEXUS_Decisiones_' + fechaLocalISO_() + '.xlsx');
+    const res = wb.addWorksheet('Resumen');
+    res.columns = [{ width: 14 }, { width: 10 }];
+    [['Decisión', 'Elementos'], ['Pendiente', cuenta('')], ['Se va', cuenta('SE VA')], ['Se queda', cuenta('SE QUEDA')], ['Total', filas.length]].forEach((r, i) => { res.getRow(i + 1).values = r; if (!i) res.getRow(1).font = { bold: true }; });
+    const buf = await wb.xlsx.writeBuffer();
+    descargarBlob_(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'ZAZANEXUS_Decisiones_' + fechaLocalISO_() + '.xlsx');
     showToast('✅ Excel listo: ' + cuenta('') + ' pendientes · ' + cuenta('SE VA') + ' se van · ' + cuenta('SE QUEDA') + ' se quedan', 'success');
   } catch (e) { showToast('❌ ' + e.message, 'error'); }
 }
@@ -7906,6 +7955,8 @@ function openModal(codigo) {
       '<div style="font-size:10px;color:var(--muted);margin-bottom:6px;text-align:center">DESBLOQUEO ADMIN</div>' +
       '<input type="password" class="admin-pin-input" id="adminPin" placeholder="PIN" maxlength="10">' +
       '<button class="btn-desbloquear-admin" onclick="desbloquearAdmin(\'' + v.codigo + '\')">🔓 Desbloquear ahora</button></div>';
+  } else if (v.estado === 'DISPONIBLE' && decSeVa_(v)) {
+    rSec = decAvisoModal_();
   } else if (v.estado === 'DISPONIBLE') {
     rSec = '<div class="reserve-form"><h4>🟢 Reservar este elemento</h4>' +
       '<div class="form-row">' +
@@ -7985,7 +8036,7 @@ function openModal(codigo) {
   // FEATURE (2026-10-01): reenviar el correo de "Nueva Contratación"
   // cuando no salió al contratar (falla puntual de red/Gmail) — para
   // una valla ya CONTRATADA, sin tener que tocar nada de su contrato.
-  if (existingBody && !isReadOnly() && rnElegible_(v)) {
+  if (existingBody && !isReadOnly() && rnElegible_(v) && !decSeVa_(v)) {
     existingBody.insertAdjacentHTML('beforeend', '<button class="contratar-btn" style="margin-top:8px;background:rgba(16,185,129,.15);border-color:rgba(16,185,129,.5);color:#34d399" onclick="closeModal(); setTimeout(function(){ openModalRenovar(\'' + v.codigo + '\'); }, 200)">🔁 RENOVAR CONTRATACIÓN ACTUAL</button>');
   }
   if (existingBody && v.estado === 'CONTRATADA' && !isReadOnly()) {
@@ -7994,7 +8045,9 @@ function openModal(codigo) {
   if (existingBody) {
     // Segunda reserva badge
     if (seg2Badge) existingBody.insertAdjacentHTML('beforeend', seg2Badge);
-    if (!isReadOnly()) {
+    // (2026-12-07) "Se va": sin pre-reservas, 2ª reserva ni contratar; se muestra el aviso.
+    if (decSeVa_(v) && v.estado !== 'DISPONIBLE') existingBody.insertAdjacentHTML('beforeend', decAvisoModal_());
+    if (!isReadOnly() && !decSeVa_(v)) {
     // Pre-reservar cuando termine (solo CONTRATADA) — hasta 2 en cola
     if (v.estado === 'CONTRATADA') {
       const pre2bCliente = esc(v.prereserva2b_cliente) || '';
@@ -8676,6 +8729,7 @@ async function confirmarMultiReserva() {
 
 // ── SEGUNDA RESERVA ───────────────────────────────────────────
 function openModalSegundaReserva(codigo) {
+  if (decBloqueaAbrir_(codigo)) return;
   const v = DATA.find(x => x.codigo === codigo);
   if (!v) return;
   closeModal();
@@ -8730,6 +8784,7 @@ async function confirmarSegundaReserva(codigo) {
 
 // ── PRE-RESERVA PARA CONTRATADAS ──────────────────────────────
 function openModalPreReserva(codigo) {
+  if (decBloqueaAbrir_(codigo)) return;
   const v = DATA.find(x => x.codigo === codigo);
   if (!v) return;
   const esSegundaCola = !!v.reserva2_cliente; // ya hay 1ª pre-reserva → esta será la 2ª en cola
@@ -9768,6 +9823,7 @@ function qzValidarValorMinimoUnitario() {
 }
 
 function openModalContratar(codigo) {
+  if (decBloqueaAbrir_(codigo)) return;
   const v = DATA.find(x => x.codigo === codigo);
   if (!v) return;
   _ctCodigoActual = codigo;
@@ -10071,6 +10127,7 @@ function rnElegible_(v) {
   return !!v && v.estado === 'CONTRATADA' && !!v.termino && !!v.cliente && rnPuedeUsuario_(v);
 }
 function openModalRenovar(codigo) {
+  if (decBloqueaAbrir_(codigo)) return;
   const base = DATA.find(x => x.codigo === codigo);
   if (!rnElegible_(base)) { showToast('Esta valla no cumple las condiciones para renovar', 'info'); return; }
   _rnCodigoBase = codigo; _rnPdfBase64 = null; _rnPdfFile = null; _rnArte = {};
@@ -10635,34 +10692,25 @@ async function exportarExcelInventario() {
       : getFiltered();
     if (!rows.length) { showToast('No hay datos con los filtros actuales', 'info'); return; }
 
-    // Construir hoja de Excel
-    const headers = ['Lugar','Código','Dirección','Tipo','Medidas','Latitud','Longitud','Link Google Maps','Foto URL'];
-    const wsData  = [headers];
-
-    rows.forEach(r => {
+    // (2026-12-07) Construir hoja de Excel con las caras de cada estructura juntas (Cara A, Cara B).
+    if (typeof ExcelJS === 'undefined') await cargarScript_(['https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js']);
+    const lista = carOrdenExcel_(rows, r => r.codigo, 0);
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Inventario OOH', { views: [{ state: 'frozen', ySplit: 1 }] });
+    const cols = [['Estructura', 11], ['Cara', 9], ['Sentido', 16], ['Lugar', 18], ['Código', 16], ['Dirección', 45], ['Tipo', 16], ['Medidas', 10], ['Latitud', 12], ['Longitud', 12], ['Link Google Maps', 50], ['Foto URL', 60]];
+    ws.columns = cols.map(c => ({ width: c[1] }));
+    const hdr = ws.getRow(1);
+    cols.forEach((c, i) => { const cell = hdr.getCell(i + 1); cell.value = c[0]; cell.font = { bold: true, color: { argb: 'FFFFFFFF' } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1A2B4A' } }; });
+    lista.forEach((x, i) => {
+      const r = x.it, row = ws.getRow(i + 2);
       const maps = (r.lat && r.lon) ? 'https://www.google.com/maps?q=' + r.lat + ',' + r.lon : '';
-      wsData.push([
-        r.lugar, r.codigo, r.direccion, r.tipo, r.medidas,
-        r.lat, r.lon, maps, r.foto
-      ]);
+      row.values = [x.est, x.cara, x.sentido, r.lugar, r.codigo, r.direccion, r.tipo, r.medidas, r.lat, r.lon, maps, r.foto];
+      carEstiloFilaExcel_(row, x, cols.length);
     });
-
-    const wb  = XLSX.utils.book_new();
-    const ws  = XLSX.utils.aoa_to_sheet(wsData);
-
-    // Ancho de columnas
-    ws['!cols'] = [
-      {wch:18},{wch:16},{wch:45},{wch:16},{wch:10},
-      {wch:12},{wch:12},{wch:50},{wch:60}
-    ];
-
-    // Estilo encabezado (SheetJS Community no tiene estilos completos, pero sí freeze)
-    ws['!freeze'] = { xSplit: 0, ySplit: 1 };
-
-    XLSX.utils.book_append_sheet(wb, ws, 'Inventario OOH');
-
+    ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: lista.length + 1, column: cols.length } };
+    const buf = await wb.xlsx.writeBuffer();
     const fecha = new Date().toISOString().split('T')[0];
-    XLSX.writeFile(wb, 'ZAZANEXUS_Inventario_' + fecha + '.xlsx');
+    descargarBlob_(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'ZAZANEXUS_Inventario_' + fecha + '.xlsx');
 
     showToast('✅ Excel generado — ' + rows.length + ' vallas', 'success');
   } catch(e) {
@@ -10995,7 +11043,7 @@ async function exportarExcelDisp() {
     if (typeof ExcelJS === 'undefined') await cargarScript_(['https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js']);
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Disponibles', { views: [{ state: 'frozen', ySplit: 3 }] });
-    const cols = [['Código', 14], ['Tipo', 20], ['Ciudad', 16], ['Dirección', 50], ['Medidas', 16], ['Estado', 14], ['Fin contrato actual', 18], ['Reservada hasta', 20], ['Latitud', 12], ['Longitud', 12], ['Google Maps', 18], ['Foto', 14]];
+    const cols = [['Código', 14], ['Estructura', 11], ['Cara', 9], ['Sentido', 16], ['Tipo', 20], ['Ciudad', 16], ['Dirección', 50], ['Medidas', 16], ['Estado', 14], ['Fin contrato actual', 18], ['Reservada hasta', 20], ['Latitud', 12], ['Longitud', 12], ['Google Maps', 18], ['Foto', 14]];
     ws.columns = cols.map(c => ({ width: c[1] }));
     ws.mergeCells(1, 1, 1, cols.length);
     ws.getCell(1, 1).value = 'ZAZACORP · Elementos disponibles · ' + fechaLocalISO_() + ' · ' + lista.length + (lista.length === 1 ? ' elemento' : ' elementos');
@@ -11004,7 +11052,7 @@ async function exportarExcelDisp() {
     const hdr = ws.getRow(3);
     cols.forEach((c, i) => { const cell = hdr.getCell(i + 1); cell.value = c[0]; cell.font = { bold: true, color: { argb: 'FFFFFFFF' } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1A2B4A' } }; cell.alignment = { vertical: 'middle' }; });
     hdr.height = 20;
-    let fila = 4;
+    let fila = 4, nEst = 0;
     for (const g of pptAgruparPorCiudad_(lista)) {
       ws.mergeCells(fila, 1, fila, cols.length);
       const cc = ws.getCell(fila, 1);
@@ -11013,20 +11061,23 @@ async function exportarExcelDisp() {
       cc.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF47B20' } };
       ws.getRow(fila).height = 20;
       fila++;
-      g.items.forEach((v, k) => {
+      const ordenCaras = carOrdenExcel_(g.items, o => o.codigo, nEst);
+      if (ordenCaras.length) nEst = ordenCaras[ordenCaras.length - 1].est;
+      ordenCaras.forEach(x => {
+        const v = x.it;
         const ok = coordsOK_(v);
         const foto = fotoDeValla_(v);
         const r = ws.getRow(fila);
-        r.values = [v.codigo || '', v.tipo || '', v.lugar || '', v.direccion || '', v.medidas || '',
+        r.values = [v.codigo || '', x.est, x.cara, x.sentido, v.tipo || '', v.lugar || '', v.direccion || '', v.medidas || '',
           v.estado === 'RESERVADA' ? 'RESERVADA' : 'DISPONIBLE',
           v.estado === 'CONTRATADA' && v.termino ? v.termino : '',
           v.estado === 'RESERVADA' && v.bloqueo_expira ? new Date(v.bloqueo_expira).toLocaleString('es-EC', { dateStyle: 'medium', timeStyle: 'short' }) : '',
           ok ? parseFloat(v.lat) : '', ok ? parseFloat(v.lon) : '',
           ok ? { text: 'Ver en mapa', hyperlink: 'https://www.google.com/maps?q=' + v.lat + ',' + v.lon } : '',
           foto && foto.startsWith('http') ? { text: 'Ver foto', hyperlink: foto } : ''];
-        r.getCell(4).alignment = { wrapText: true, vertical: 'top' };
-        [11, 12].forEach(i => { if (r.getCell(i).value) r.getCell(i).font = { color: { argb: 'FFF47B20' }, underline: true }; });
-        if (k % 2) r.eachCell({ includeEmpty: true }, c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8F9FB' } }; });
+        r.getCell(7).alignment = { wrapText: true, vertical: 'top' };
+        [14, 15].forEach(i => { if (r.getCell(i).value) r.getCell(i).font = { color: { argb: 'FFF47B20' }, underline: true }; });
+        carEstiloFilaExcel_(r, x, cols.length);
         fila++;
       });
     }
