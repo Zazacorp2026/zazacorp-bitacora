@@ -6930,7 +6930,7 @@ function visBadge_(v, grande) {
 // Devuelve una promesa: true = seguir, false = cancelar.
 function visConfirmar_(codigos, playerIds) {
   const seVa = (codigos || []).map(c => (DATA || []).find(x => String(x.codigo).trim() === String(c).trim()))
-    .concat((playerIds || []).map(visDePlayer_)).filter(v => decSeVa_(v));
+    .concat((playerIds || []).map(visDePlayer_)).filter(v => decBloquea_(v));
   if (seVa.length) {
     showToast('🚫 ' + [...new Set(seVa.map(v => v.codigo))].join(', ') + ' se va: no admite reservas, contratos ni renovaciones nuevas', 'error');
     return Promise.resolve(false);
@@ -6976,14 +6976,19 @@ var DEC_USUARIOS_ = ['JORGE', 'YESENIA'];
 var DEC_MAP = {}, _decCargado = false, DEC_MOTIVO_DEF = 'Permiso municipal no se renueva';
 function decActiva_() { return (window.NX_REGLAS_PUB || {}).decisionSeVa !== false; }
 function decSeVa_(v) { return !!(v && (v.se_va || (DEC_MAP[v.codigo] && DEC_MAP[v.codigo].decision === 'SE VA'))) && decActiva_(); }
+// (2026-12-07) El bloqueo de "Se va" es para las ejecutivas: el administrador (JORGE) sí puede
+// reservar, contratar y renovar (ve el aviso, pero los botones siguen). El servidor aplica lo mismo.
+function decEsAdmin_() { return String(_usuarioActual || '').trim().toUpperCase() === 'JORGE'; }
+function decBloquea_(v) { return decSeVa_(v) && !decEsAdmin_(); }
 // Antes de abrir cualquier ventana de reservar / contratar / renovar / pre-reservar: si "se va", no se abre.
 function decBloqueaAbrir_(codigo) {
   const v = (DATA || []).find(x => String(x.codigo).trim() === String(codigo).trim());
-  if (!v || !decSeVa_(v)) return false;
+  if (!v || !decBloquea_(v)) return false;
   showToast('🚫 ' + v.codigo + ' se va: no admite reservas, contratos ni renovaciones nuevas', 'error');
   return true;
 }
 function decAvisoModal_() {
+  if (decEsAdmin_()) return '<div style="margin:0 0 10px;padding:10px 12px;border-radius:8px;background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.45);color:#f87171;font-size:12.5px;font-weight:700;line-height:1.45">🚫 Este elemento SE VA: las ejecutivas no pueden reservarlo, contratarlo ni renovarlo.<div style="font-weight:500;margin-top:2px">Tú, como administrador, sí puedes.</div></div>';
   return '<div style="margin:0 0 10px;padding:10px 12px;border-radius:8px;background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.45);color:#f87171;font-size:12.5px;font-weight:700;line-height:1.45">🚫 Este elemento SE VA: no admite reservas, contrataciones, pre-reservas ni renovaciones nuevas.<div style="font-weight:500;margin-top:2px">Si tiene contrato vigente, sigue hasta su fecha de fin. Para dudas, habla con Jorge o Yesenia.</div></div>';
 }  // apagado en Configuración = como si no existiera
 function decPuede_() { return decActiva_() && DEC_USUARIOS_.indexOf(String(_usuarioActual || '').trim().toUpperCase()) >= 0; }
@@ -7115,11 +7120,17 @@ function carOrdenExcel_(lista, codigoDe, inicio) {
     g.forEach((x, j) => {
       const pos = todas.indexOf(String(x.v.codigo));
       out.push({ it: x.it, v: x.v, est: (inicio || 0) + gi + 1, caras: todas.length,
-        cara: todas.length > 1 && pos >= 0 ? 'Cara ' + String.fromCharCode(65 + pos) : 'Única',
+        cara: todas.length > 1 && pos >= 0 ? 'Cara ' + String.fromCharCode(65 + pos) : 'Única', prop: carPropietario_(x.v),
         sentido: x.v.sentido || 'Por definir', primera: j === 0 });
     });
   });
   return out;
+}
+// Propietario como en la Central de Costos (columna PROPIETARIO de BITÁCORA): "PUBLIFORT" → "Publifort".
+function carPropietario_(v) {
+  const t = String((v && v.propietario) || '').trim();
+  if (!t) return '—';
+  return t.toLowerCase().replace(/(^|\s)\S/g, m => m.toUpperCase());
 }
 // Fondo por estructura (alterna blanco / gris) y línea arriba al empezar cada estructura de 2+ caras.
 function carEstiloFilaExcel_(row, x, nCols) {
@@ -7142,17 +7153,17 @@ async function decExportar() {
     const lista = carOrdenExcel_(base, f => f.codigo, 0);
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Decisiones', { views: [{ state: 'frozen', ySplit: 1 }] });
-    const cols = [['Estructura', 11], ['Cara', 9], ['Sentido', 16], ['Código', 18], ['Ciudad', 14], ['Tipo', 16], ['Dirección', 45], ['Ubicación en Maps', 16], ['Estado', 13], ['Cliente actual', 30], ['Fin de contrato', 14], ['Decisión', 11], ['Motivo', 32], ['Decidió', 10], ['Fecha de la decisión', 17]];
+    const cols = [['Estructura', 11], ['Cara', 9], ['Sentido', 16], ['Código', 18], ['Propietario', 13], ['Ciudad', 14], ['Tipo', 16], ['Dirección', 45], ['Ubicación en Maps', 16], ['Estado', 13], ['Cliente actual', 30], ['Fin de contrato', 14], ['Decisión', 11], ['Motivo', 32], ['Decidió', 10], ['Fecha de la decisión', 17]];
     ws.columns = cols.map(c => ({ width: c[1] }));
     const hdr = ws.getRow(1);
     cols.forEach((c, i) => { const cell = hdr.getCell(i + 1); cell.value = c[0]; cell.font = { bold: true, color: { argb: 'FFFFFFFF' } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1A2B4A' } }; });
     lista.forEach((x, i) => {
       const f = x.it, r = ws.getRow(i + 2);
       const maps = (f.lat && f.lon) ? 'https://www.google.com/maps?q=' + f.lat + ',' + f.lon : '';
-      r.values = [x.est, x.cara, x.sentido, f.codigo, f.lugar, f.tipo, f.direccion, maps ? { text: 'Ver en Maps', hyperlink: maps } : 'Sin coordenadas', f.estado, f.cliente || '—', f.termino || '—', txt(f.decision), f.motivo, f.por, f.fecha];
-      if (maps) r.getCell(8).font = { color: { argb: 'FFF47B20' }, underline: true };
+      r.values = [x.est, x.cara, x.sentido, f.codigo, x.prop, f.lugar, f.tipo, f.direccion, maps ? { text: 'Ver en Maps', hyperlink: maps } : 'Sin coordenadas', f.estado, f.cliente || '—', f.termino || '—', txt(f.decision), f.motivo, f.por, f.fecha];
+      if (maps) r.getCell(9).font = { color: { argb: 'FFF47B20' }, underline: true };
       const col = f.decision === 'SE VA' ? 'FFDC2626' : f.decision === 'SE QUEDA' ? 'FF059669' : 'FF6B7280';
-      r.getCell(12).font = { bold: true, color: { argb: col } };
+      r.getCell(13).font = { bold: true, color: { argb: col } };
       carEstiloFilaExcel_(r, x, cols.length);
     });
     ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: lista.length + 1, column: cols.length } };
@@ -7163,6 +7174,156 @@ async function decExportar() {
     const buf = await wb.xlsx.writeBuffer();
     descargarBlob_(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'ZAZANEXUS_Decisiones_' + fechaLocalISO_() + '.xlsx');
     showToast('✅ Excel listo: ' + cuenta('') + ' pendientes · ' + cuenta('SE VA') + ' se van · ' + cuenta('SE QUEDA') + ' se quedan', 'success');
+  } catch (e) { showToast('❌ ' + e.message, 'error'); }
+}
+
+// (2026-12-07) PPT de decisiones: 2 elementos por lámina, con foto. Primero los que se van, luego
+// los que se quedan y al final los pendientes; dentro, por ciudad. Las caras de una misma estructura
+// van en la misma lámina; los sueltos se emparejan con otro de la misma ciudad y decisión.
+function decMenuPPT_() {
+  if (!decPuede_()) return;
+  const viejo = document.getElementById('decMenuPPT'); if (viejo) viejo.remove();
+  const m = document.createElement('div');
+  m.id = 'decMenuPPT';
+  m.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px';
+  const op = (k, t, sub, col) => '<button onclick="document.getElementById(\'decMenuPPT\').remove();decExportarPPT(\'' + k + '\')" style="display:block;width:100%;text-align:left;margin-top:8px;background:transparent;border:1px solid ' + col + ';border-radius:10px;color:var(--text);font-size:13px;font-weight:700;padding:10px 12px;cursor:pointer;font-family:inherit">' + t + '<div style="font-size:11px;color:var(--muted);font-weight:500;margin-top:2px">' + sub + '</div></button>';
+  m.innerHTML = '<div style="width:340px;max-width:100%;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px;font-family:\'Space Grotesk\',sans-serif">' +
+    '<div style="font-size:15px;font-weight:700;color:var(--text)">🖼️ PPT de decisiones</div>' +
+    '<div style="font-size:12px;color:var(--muted);margin-top:2px">2 elementos por lámina, con foto. ¿Qué incluyo?</div>' +
+    op('SE VA', '🚫 Solo los que se van', 'En rojo', 'rgba(239,68,68,.5)') +
+    op('SE QUEDA', '✅ Solo los que se quedan', 'En verde', 'rgba(16,185,129,.5)') +
+    op('PEND', '⏳ Solo los pendientes', 'Sin decisión todavía', 'var(--border)') +
+    op('TODAS', '📋 Todas', 'Se van, se quedan y pendientes', 'var(--border)') +
+    '<button onclick="document.getElementById(\'decMenuPPT\').remove()" style="display:block;width:100%;margin-top:10px;background:transparent;border:none;color:var(--muted);font-size:12px;cursor:pointer;font-family:inherit">Cancelar</button></div>';
+  m.addEventListener('click', e => { if (e.target === m) m.remove(); });
+  document.body.appendChild(m);
+}
+// Arma las láminas: [[x, x], [x], …] respetando estructura y ciudad.
+function decPaginasPPT_(lista) {
+  const pags = [];
+  let suelto = null, claveSuelto = '';
+  const empujarSuelto = (x, clave) => {
+    if (suelto && claveSuelto === clave) { pags.push([suelto, x]); suelto = null; return; }
+    if (suelto) pags.push([suelto]);
+    suelto = x; claveSuelto = clave;
+  };
+  let i = 0;
+  while (i < lista.length) {
+    const est = lista[i].est, g = [];
+    while (i < lista.length && lista[i].est === est) g.push(lista[i++]);
+    const clave = g[0].dec + '|' + g[0].ciudad;
+    let j = 0;
+    for (; j + 1 < g.length; j += 2) pags.push([g[j], g[j + 1]]);
+    if (j < g.length) empujarSuelto(g[j], clave);
+  }
+  if (suelto) pags.push([suelto]);
+  return pags;
+}
+async function decExportarPPT(cual) {
+  if (!decPuede_()) return;
+  showToast('⏳ Armando el PPT de decisiones…', 'info');
+  try {
+    const filas = await decCargar_(true);
+    if (!filas) throw new Error('No se pudo leer la bitácora');
+    const ORDEN = ['SE VA', 'SE QUEDA', ''];
+    const elegidas = filas.filter(f => cual === 'TODAS' || (cual === 'PEND' ? !f.decision : f.decision === cual));
+    if (!elegidas.length) { showToast('No hay elementos con esa decisión', 'info'); return; }
+    await insCargarPptxGenJS_();
+    // Orden: decisión → ciudad → código; luego caras de la misma estructura juntas.
+    const lista = [];
+    ORDEN.forEach(d => {
+      const deD = elegidas.filter(f => (f.decision || '') === d);
+      const ciudades = [...new Set(deD.map(f => String(f.lugar || 'Sin ciudad')))].sort((a, b) => a.localeCompare(b));
+      ciudades.forEach(c => {
+        const base = deD.filter(f => String(f.lugar || 'Sin ciudad') === c).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo)));
+        carOrdenExcel_(base, f => f.codigo, lista.length ? lista[lista.length - 1].est : 0)
+          .forEach(x => { x.dec = d; x.ciudad = c; lista.push(x); });
+      });
+    });
+    const pags = decPaginasPPT_(lista);
+    // Fotos: se bajan antes (recortadas al tamaño del recuadro); la que falle sale como "Sin foto".
+    const FW = 6.08, FH = 4.05, fotos = {};
+    const pend = lista.slice();
+    let hechas = 0;
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      while (pend.length) {
+        const x = pend.shift();
+        const src = String(fotoDeValla_(x.v && x.v.codigo ? x.v : { codigo: x.it.codigo, foto: '' }) || '');
+        fotos[x.it.codigo] = (src && (src.startsWith('http') || src.startsWith('data:'))) ? await fotoCoverDataURL_(src, 1216, 810) : null;
+        if (++hechas % 10 === 0) showToast('⏳ Fotos ' + hechas + ' de ' + lista.length + '…', 'info');
+      }
+    }));
+
+    const pres = new PptxGenJS();
+    pres.layout = 'LAYOUT_WIDE';
+    pres.title = 'ZAZANEXUS · Decisiones de inventario';
+    const DARK = '1A2B4A', MUTED = '6B7280', LINE = 'E5E7EB';
+    const EST = {
+      'SE VA':    { txt: 'SE VA',     bg: 'FEE2E2', borde: 'DC2626', color: 'B91C1C' },
+      'SE QUEDA': { txt: 'SE QUEDA',  bg: 'DCFCE7', borde: '059669', color: '047857' },
+      '':         { txt: 'PENDIENTE', bg: 'F3F4F6', borde: '9CA3AF', color: '4B5563' }
+    };
+    const fechaTxt = s => { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '/' + m[2] + '/' + m[1] : String(s || ''); };
+    const cuenta = d => elegidas.filter(f => (f.decision || '') === d).length;
+    const total = pags.length + 1;
+
+    // Portada con el resumen
+    const cov = pres.addSlide();
+    cov.background = { color: 'FFFFFF' };
+    try { cov.addImage({ data: LOGO_ZAZACORP_LIMPIO, x: 0.8, y: 0.7, w: 2.2, h: 0.7 }); } catch (e) {}
+    cov.addText('Decisiones de inventario', { x: 0.8, y: 2.3, w: 11, h: 0.8, fontSize: 36, bold: true, color: DARK, fontFace: 'Arial' });
+    const quien = cual === 'TODAS' ? 'Se van, se quedan y pendientes' : cual === 'PEND' ? 'Solo pendientes' : cual === 'SE VA' ? 'Solo los que se van' : 'Solo los que se quedan';
+    cov.addText('Generado el ' + fechaTxt(fechaLocalISO_()) + ' · ' + quien, { x: 0.8, y: 3.1, w: 11, h: 0.4, fontSize: 14, color: MUTED, fontFace: 'Arial' });
+    [['Se van', 'SE VA'], ['Se quedan', 'SE QUEDA'], ['Pendientes', '']].forEach((p, k) => {
+      const e = EST[p[1]], x = 0.8 + k * 2.6;
+      cov.addShape(pres.shapes.ROUNDED_RECTANGLE, { x, y: 4.0, w: 2.35, h: 1.35, rectRadius: 0.12, fill: { color: e.bg }, line: { color: e.bg } });
+      cov.addText(p[0], { x: x + 0.2, y: 4.12, w: 2, h: 0.35, fontSize: 12, color: e.color, fontFace: 'Arial' });
+      cov.addText(String(cuenta(p[1])), { x: x + 0.2, y: 4.45, w: 2, h: 0.75, fontSize: 34, bold: true, color: e.color, fontFace: 'Arial' });
+    });
+
+    pags.forEach((pag, n) => {
+      const s = pres.addSlide();
+      s.background = { color: 'FFFFFF' };
+      const e = EST[pag[0].dec];
+      // Encabezado: decisión + ciudad, y a la derecha la estructura si son caras de la misma
+      s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: 0.4, y: 0.28, w: 1.35, h: 0.4, rectRadius: 0.06, fill: { color: e.bg }, line: { color: e.borde, width: 1 } });
+      s.addText(e.txt, { x: 0.4, y: 0.28, w: 1.35, h: 0.4, fontSize: 11, bold: true, color: e.color, align: 'center', fontFace: 'Arial', margin: 0 });
+      s.addText(pag[0].ciudad, { x: 1.9, y: 0.25, w: 6, h: 0.46, fontSize: 18, bold: true, color: DARK, fontFace: 'Arial', margin: 0 });
+      const misma = pag.length === 2 && pag[0].est === pag[1].est;
+      s.addText(misma ? 'Estructura: ' + pag[0].it.codigo + ' + ' + pag[1].it.codigo : (pag.length === 2 ? '2 elementos sueltos' : ''), { x: 7.9, y: 0.25, w: 5.03, h: 0.46, fontSize: 11, color: MUTED, align: 'right', fontFace: 'Arial', margin: 0 });
+      s.addShape(pres.shapes.LINE, { x: 0.4, y: 0.88, w: 12.53, h: 0, line: { color: LINE, width: 1 } });
+
+      pag.forEach((x, k) => {
+        const f = x.it, v = x.v || {}, cx = 0.4 + k * 6.45;
+        s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: cx, y: 1.05, w: FW, h: 5.95, rectRadius: 0.08, fill: { color: 'FFFFFF' }, line: { color: LINE, width: 1 } });
+        const foto = fotos[f.codigo];
+        if (foto) s.addImage({ data: foto.replace('data:', ''), x: cx, y: 1.05, w: FW, h: FH });
+        else {
+          s.addShape(pres.shapes.RECTANGLE, { x: cx, y: 1.05, w: FW, h: FH, fill: { color: 'F3F4F6' }, line: { color: 'F3F4F6' } });
+          s.addText('Sin foto', { x: cx, y: 1.05, w: FW, h: FH, fontSize: 14, color: '9CA3AF', align: 'center', valign: 'middle', fontFace: 'Arial' });
+        }
+        const ty = 1.05 + FH + 0.12;
+        s.addText(String(f.codigo), { x: cx + 0.2, y: ty, w: 3.2, h: 0.42, fontSize: 18, bold: true, color: DARK, fontFace: 'Arial', margin: 0 });
+        s.addText(x.cara + ' · ' + x.sentido, { x: cx + 3.3, y: ty, w: FW - 3.5, h: 0.42, fontSize: 11, color: MUTED, align: 'right', fontFace: 'Arial', margin: 0 });
+        const cli = f.cliente ? f.cliente + (f.termino ? ' · vence ' + fechaTxt(f.termino) : '') : (f.estado ? String(f.estado).charAt(0) + String(f.estado).slice(1).toLowerCase() : '—');
+        const lineas = [
+          { text: f.direccion || 'Sin dirección', options: { color: '374151', breakLine: true } },
+          { text: [f.tipo, v.medidas].filter(Boolean).join(' · ') + (x.prop !== '—' ? ' · ' : ''), options: { color: MUTED, breakLine: x.prop === '—' } },
+          ...(x.prop !== '—' ? [{ text: x.prop, options: { bold: true, color: DARK, breakLine: true } }] : []),
+          { text: f.cliente ? 'Cliente: ' : 'Estado: ', options: { color: MUTED } }, { text: cli, options: { color: '374151', breakLine: true } }
+        ];
+        if (f.motivo && f.decision) lineas.push({ text: 'Motivo: ', options: { color: MUTED } }, { text: f.motivo, options: { bold: true, color: e.color, breakLine: true } });
+        if (f.por || f.fecha) lineas.push({ text: 'Decidió ' + (f.por ? String(f.por).charAt(0) + String(f.por).slice(1).toLowerCase() : '—') + (f.fecha ? ' · ' + fechaTxt(f.fecha) : ''), options: { color: '9CA3AF', fontSize: 10 } });
+        s.addText(lineas, { x: cx + 0.2, y: ty + 0.45, w: FW - 0.4, h: 1.5, fontSize: 11, fontFace: 'Arial', valign: 'top', margin: 0, paraSpaceAfter: 2, fit: 'shrink' });
+      });
+      s.addText('Nexus · Se va / Se queda', { x: 0.4, y: 7.08, w: 6, h: 0.3, fontSize: 9, color: '9CA3AF', fontFace: 'Arial', margin: 0 });
+      s.addText((n + 2) + ' / ' + total, { x: 6.93, y: 7.08, w: 6, h: 0.3, fontSize: 9, color: '9CA3AF', align: 'right', fontFace: 'Arial', margin: 0 });
+    });
+
+    const sufijo = cual === 'TODAS' ? 'Todas' : cual === 'PEND' ? 'Pendientes' : cual === 'SE VA' ? 'Se_van' : 'Se_quedan';
+    await pres.writeFile({ fileName: 'ZAZANEXUS_Decisiones_' + sufijo + '_' + fechaLocalISO_() + '.pptx' });
+    const sinFoto = lista.filter(x => !fotos[x.it.codigo]).length;
+    showToast('✅ PPT listo: ' + lista.length + ' elementos en ' + pags.length + ' láminas' + (sinFoto ? ' · ' + sinFoto + ' sin foto' : ''), 'success');
   } catch (e) { showToast('❌ ' + e.message, 'error'); }
 }
 
@@ -7480,7 +7641,7 @@ function renderCard(v) {
   const efectivoReservada = v.estado === 'RESERVADA' || bloqueo;
   const esLEDv = (v.tipo || '').toUpperCase().indexOf('LED') >= 0;
   const esScrollingV = esScrollingTipo(v);
-  const rBtn = decSeVa_(v) ? decCandado_()
+  const rBtn = decBloquea_(v) ? decCandado_()
     : esScrollingV
     ? (function () {
         const libres = espaciosScrollingDisponibles(v);
@@ -7955,10 +8116,10 @@ function openModal(codigo) {
       '<div style="font-size:10px;color:var(--muted);margin-bottom:6px;text-align:center">DESBLOQUEO ADMIN</div>' +
       '<input type="password" class="admin-pin-input" id="adminPin" placeholder="PIN" maxlength="10">' +
       '<button class="btn-desbloquear-admin" onclick="desbloquearAdmin(\'' + v.codigo + '\')">🔓 Desbloquear ahora</button></div>';
-  } else if (v.estado === 'DISPONIBLE' && decSeVa_(v)) {
+  } else if (v.estado === 'DISPONIBLE' && decBloquea_(v)) {
     rSec = decAvisoModal_();
   } else if (v.estado === 'DISPONIBLE') {
-    rSec = '<div class="reserve-form"><h4>🟢 Reservar este elemento</h4>' +
+    rSec = (decSeVa_(v) ? decAvisoModal_() : '') + '<div class="reserve-form"><h4>🟢 Reservar este elemento</h4>' +
       '<div class="form-row">' +
         '<div class="form-group"><label>Cliente</label><input type="text" id="rf-c" placeholder="Nombre del cliente"></div>' +
         '<div class="form-group"><label>Ejecutiva</label><select id="rf-e"><option value="">Seleccionar...</option>' +
@@ -8036,7 +8197,7 @@ function openModal(codigo) {
   // FEATURE (2026-10-01): reenviar el correo de "Nueva Contratación"
   // cuando no salió al contratar (falla puntual de red/Gmail) — para
   // una valla ya CONTRATADA, sin tener que tocar nada de su contrato.
-  if (existingBody && !isReadOnly() && rnElegible_(v) && !decSeVa_(v)) {
+  if (existingBody && !isReadOnly() && rnElegible_(v) && !decBloquea_(v)) {
     existingBody.insertAdjacentHTML('beforeend', '<button class="contratar-btn" style="margin-top:8px;background:rgba(16,185,129,.15);border-color:rgba(16,185,129,.5);color:#34d399" onclick="closeModal(); setTimeout(function(){ openModalRenovar(\'' + v.codigo + '\'); }, 200)">🔁 RENOVAR CONTRATACIÓN ACTUAL</button>');
   }
   if (existingBody && v.estado === 'CONTRATADA' && !isReadOnly()) {
@@ -8047,7 +8208,7 @@ function openModal(codigo) {
     if (seg2Badge) existingBody.insertAdjacentHTML('beforeend', seg2Badge);
     // (2026-12-07) "Se va": sin pre-reservas, 2ª reserva ni contratar; se muestra el aviso.
     if (decSeVa_(v) && v.estado !== 'DISPONIBLE') existingBody.insertAdjacentHTML('beforeend', decAvisoModal_());
-    if (!isReadOnly() && !decSeVa_(v)) {
+    if (!isReadOnly() && !decBloquea_(v)) {
     // Pre-reservar cuando termine (solo CONTRATADA) — hasta 2 en cola
     if (v.estado === 'CONTRATADA') {
       const pre2bCliente = esc(v.prereserva2b_cliente) || '';
@@ -10697,14 +10858,14 @@ async function exportarExcelInventario() {
     const lista = carOrdenExcel_(rows, r => r.codigo, 0);
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Inventario OOH', { views: [{ state: 'frozen', ySplit: 1 }] });
-    const cols = [['Estructura', 11], ['Cara', 9], ['Sentido', 16], ['Lugar', 18], ['Código', 16], ['Dirección', 45], ['Tipo', 16], ['Medidas', 10], ['Latitud', 12], ['Longitud', 12], ['Link Google Maps', 50], ['Foto URL', 60]];
+    const cols = [['Estructura', 11], ['Cara', 9], ['Sentido', 16], ['Lugar', 18], ['Código', 16], ['Propietario', 13], ['Dirección', 45], ['Tipo', 16], ['Medidas', 10], ['Latitud', 12], ['Longitud', 12], ['Link Google Maps', 50], ['Foto URL', 60]];
     ws.columns = cols.map(c => ({ width: c[1] }));
     const hdr = ws.getRow(1);
     cols.forEach((c, i) => { const cell = hdr.getCell(i + 1); cell.value = c[0]; cell.font = { bold: true, color: { argb: 'FFFFFFFF' } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1A2B4A' } }; });
     lista.forEach((x, i) => {
       const r = x.it, row = ws.getRow(i + 2);
       const maps = (r.lat && r.lon) ? 'https://www.google.com/maps?q=' + r.lat + ',' + r.lon : '';
-      row.values = [x.est, x.cara, x.sentido, r.lugar, r.codigo, r.direccion, r.tipo, r.medidas, r.lat, r.lon, maps, r.foto];
+      row.values = [x.est, x.cara, x.sentido, r.lugar, r.codigo, x.prop, r.direccion, r.tipo, r.medidas, r.lat, r.lon, maps, r.foto];
       carEstiloFilaExcel_(row, x, cols.length);
     });
     ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: lista.length + 1, column: cols.length } };
@@ -10928,7 +11089,7 @@ function toggleMenuExport(ev, ctx) {
       tile(icPDF, 'PDF', 'Para enviar', cfg.pdf, '#f87171') +
       tile(icXLS, 'Excel', 'Listado', cfg.xls, '#34d399') +
     '</div><div style="font-size:11px;color:var(--muted);margin-top:10px;text-align:center">' + n + (n === 1 ? ' elemento' : ' elementos') + ' · agrupados por ciudad</div>' +
-    (decPuede_() ? '<button onclick="document.getElementById(\'menuExportDisp\').remove();decExportar()" style="width:100%;margin-top:10px;background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.35);border-radius:10px;color:var(--text);font-size:12px;font-weight:700;padding:10px;cursor:pointer;font-family:inherit">📋 Excel de decisiones: se queda / se va<div style="font-size:10.5px;color:var(--muted);font-weight:500;margin-top:2px">Todo el inventario · pendientes incluidos</div></button>' : '');
+    (decPuede_() ? '<button onclick="document.getElementById(\'menuExportDisp\').remove();decExportar()" style="width:100%;margin-top:10px;background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.35);border-radius:10px;color:var(--text);font-size:12px;font-weight:700;padding:10px;cursor:pointer;font-family:inherit">📋 Excel de decisiones: se queda / se va<div style="font-size:10.5px;color:var(--muted);font-weight:500;margin-top:2px">Todo el inventario · pendientes incluidos</div></button>' + '<button onclick="document.getElementById(\'menuExportDisp\').remove();decMenuPPT_()" style="width:100%;margin-top:8px;background:rgba(251,146,60,.08);border:1px solid rgba(251,146,60,.4);border-radius:10px;color:var(--text);font-size:12px;font-weight:700;padding:10px;cursor:pointer;font-family:inherit">🖼️ PPT de decisiones: se queda / se va<div style="font-size:10.5px;color:var(--muted);font-weight:500;margin-top:2px">2 por lámina, con foto · eliges cuáles</div></button>' : '');
   document.body.appendChild(m);
   setTimeout(() => document.addEventListener('click', function cerrar(e) { const mm = document.getElementById('menuExportDisp'); if (mm && !mm.contains(e.target)) mm.remove(); document.removeEventListener('click', cerrar); }), 0);
 }
@@ -11043,7 +11204,7 @@ async function exportarExcelDisp() {
     if (typeof ExcelJS === 'undefined') await cargarScript_(['https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js']);
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Disponibles', { views: [{ state: 'frozen', ySplit: 3 }] });
-    const cols = [['Código', 14], ['Estructura', 11], ['Cara', 9], ['Sentido', 16], ['Tipo', 20], ['Ciudad', 16], ['Dirección', 50], ['Medidas', 16], ['Estado', 14], ['Fin contrato actual', 18], ['Reservada hasta', 20], ['Latitud', 12], ['Longitud', 12], ['Google Maps', 18], ['Foto', 14]];
+    const cols = [['Código', 14], ['Propietario', 13], ['Estructura', 11], ['Cara', 9], ['Sentido', 16], ['Tipo', 20], ['Ciudad', 16], ['Dirección', 50], ['Medidas', 16], ['Estado', 14], ['Fin contrato actual', 18], ['Reservada hasta', 20], ['Latitud', 12], ['Longitud', 12], ['Google Maps', 18], ['Foto', 14]];
     ws.columns = cols.map(c => ({ width: c[1] }));
     ws.mergeCells(1, 1, 1, cols.length);
     ws.getCell(1, 1).value = 'ZAZACORP · Elementos disponibles · ' + fechaLocalISO_() + ' · ' + lista.length + (lista.length === 1 ? ' elemento' : ' elementos');
@@ -11068,15 +11229,15 @@ async function exportarExcelDisp() {
         const ok = coordsOK_(v);
         const foto = fotoDeValla_(v);
         const r = ws.getRow(fila);
-        r.values = [v.codigo || '', x.est, x.cara, x.sentido, v.tipo || '', v.lugar || '', v.direccion || '', v.medidas || '',
+        r.values = [v.codigo || '', x.prop, x.est, x.cara, x.sentido, v.tipo || '', v.lugar || '', v.direccion || '', v.medidas || '',
           v.estado === 'RESERVADA' ? 'RESERVADA' : 'DISPONIBLE',
           v.estado === 'CONTRATADA' && v.termino ? v.termino : '',
           v.estado === 'RESERVADA' && v.bloqueo_expira ? new Date(v.bloqueo_expira).toLocaleString('es-EC', { dateStyle: 'medium', timeStyle: 'short' }) : '',
           ok ? parseFloat(v.lat) : '', ok ? parseFloat(v.lon) : '',
           ok ? { text: 'Ver en mapa', hyperlink: 'https://www.google.com/maps?q=' + v.lat + ',' + v.lon } : '',
           foto && foto.startsWith('http') ? { text: 'Ver foto', hyperlink: foto } : ''];
-        r.getCell(7).alignment = { wrapText: true, vertical: 'top' };
-        [14, 15].forEach(i => { if (r.getCell(i).value) r.getCell(i).font = { color: { argb: 'FFF47B20' }, underline: true }; });
+        r.getCell(8).alignment = { wrapText: true, vertical: 'top' };
+        [15, 16].forEach(i => { if (r.getCell(i).value) r.getCell(i).font = { color: { argb: 'FFF47B20' }, underline: true }; });
         carEstiloFilaExcel_(r, x, cols.length);
         fila++;
       });
