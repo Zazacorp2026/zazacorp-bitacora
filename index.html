@@ -1987,6 +1987,7 @@ async function refrescarInventarioSiCambio_() {
     try { igual = JSON.stringify(fb.data) === JSON.stringify(DATA); } catch (e) {}
     if (igual) return;
     DATA = fb.data; setCache(DATA);
+    try { carAplicarPend_(); } catch (e) {}
     try { updateStats(); } catch (e) {}
     const a = document.activeElement;
     const escribiendo = a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
@@ -2011,6 +2012,7 @@ async function fetchFresh(esReintento) {
       const fbData = await fbRes.json();
       if (fbData && fbData.data && Array.isArray(fbData.data) && fbData.data.length > 0) {
         DATA = fbData.data;
+        try { carAplicarPend_(); } catch (e) {}
         _invTs = fbData.ts || _invTs;
         setCache(DATA);
         document.getElementById('connDot').className = 'conn-dot ok';
@@ -7424,29 +7426,63 @@ function carSentidoHTML_(v) {
   return carTag_(v) || '<span style="display:inline-flex;align-items:center;font-size:10px;font-weight:600;padding:2px 7px;border-radius:6px;border:1px dashed var(--border);color:var(--muted)">❔ Sentido por definir</span>';
 }
 // Cambiar solo el sentido desde la tarjeta: al instante en pantalla; el servidor guarda por detrás.
-async function carSentidoRapido_(codigo, sentido) {
+// (2026-12-07) Sentidos marcados que aún no confirma el servidor: { CÓDIGO: { sen, est, seq } }.
+// Los guardados van en fila (uno tras otro) y lo pendiente se vuelve a poner encima cada vez que
+// el inventario se recarga solo (cada 10 s), para que no "se borre" lo que se acaba de marcar.
+var _carPend = {}, _carCola = Promise.resolve(), _carSeq = 0;
+function carAplicarPend_() {
+  const ks = Object.keys(_carPend);
+  if (!ks.length) return;
+  (DATA || []).forEach(o => {
+    const p = _carPend[String(o.codigo).trim().toUpperCase()];
+    if (!p) return;
+    if (p.est) o.estructura = p.est;
+    if (p.sen !== undefined) o.sentido = p.sen;
+  });
+  carInvalidar_();
+}
+function carSentidoRapido_(codigo, sentido) {
   const v = carPorCodigo_(codigo);
   if (!v || !carPuede_()) return;
-  const caras = carCaras_(v), antes = { estructura: v.estructura, sentido: v.sentido };
+  const caras = carCaras_(v);
   const grupo = caras.map(o => o.codigo);
   const nombre = grupo.length === 1 ? grupo[0] : grupo.map(c => String(c).trim().toUpperCase()).sort().join(' + ');
-  const antesGrupo = caras.map(o => ({ o, est: o.estructura }));
-  caras.forEach(o => { o.estructura = 'M:' + nombre.toUpperCase(); });
+  const est = 'M:' + nombre.toUpperCase(), seq = ++_carSeq, K = String(codigo).trim().toUpperCase();
+  const antes = { sen: v.sentido, grupo: caras.map(o => ({ o, est: o.estructura })) };
+  caras.forEach(o => {
+    const k = String(o.codigo).trim().toUpperCase();
+    o.estructura = est;
+    _carPend[k] = Object.assign({}, _carPend[k] || {}, { est: est }, k === K ? { sen: sentido, seq: seq } : {});
+  });
   v.sentido = sentido;
   carInvalidar_(); render();
   const envio = { action: 'carGuardar', grupo: grupo, sueltas: [], caras: {} };
   envio.caras[codigo] = { sentido: sentido };
-  try {
-    const r = await (await fetch(API_URL, { method: 'POST', body: JSON.stringify(envio) })).json();
-    if (!r || !r.ok) throw new Error((r && r.error) || 'No se pudo guardar');
-    (r.cambios || []).forEach(x => { const o = (DATA || []).find(d => String(d.codigo).trim().toUpperCase() === x.codigo); if (o) { o.estructura = x.estructura; o.sentido = x.sentido; o.hacia = x.hacia; } });
-    carInvalidar_();
-  } catch (e) {
-    antesGrupo.forEach(a => { a.o.estructura = a.est; });
-    v.sentido = antes.sentido;
-    carInvalidar_(); render();
-    showToast('❌ No se guardó el sentido de ' + codigo + ': ' + e.message, 'error');
-  }
+  _carCola = _carCola.then(async () => {
+    try {
+      const r = await (await fetch(API_URL, { method: 'POST', body: JSON.stringify(envio) })).json();
+      if (!r || !r.ok) throw new Error((r && r.error) || 'No se pudo guardar');
+      (r.cambios || []).forEach(x => {
+        const o = (DATA || []).find(d => String(d.codigo).trim().toUpperCase() === x.codigo);
+        if (!o) return;
+        const p = _carPend[x.codigo];
+        o.estructura = x.estructura; o.hacia = x.hacia;
+        // Si esa cara tiene otro cambio en cola, se respeta lo marcado en pantalla.
+        if (!p || p.sen === undefined || p.seq === seq) o.sentido = x.sentido;
+      });
+      if (_carPend[K] && _carPend[K].seq === seq) delete _carPend[K];
+      grupo.forEach(c => { const k = String(c).trim().toUpperCase(); if (_carPend[k] && _carPend[k].sen === undefined) delete _carPend[k]; });
+      carInvalidar_();
+    } catch (e) {
+      if (_carPend[K] && _carPend[K].seq === seq) {
+        delete _carPend[K];
+        v.sentido = antes.sen;
+        antes.grupo.forEach(a => { const k = String(a.o.codigo).trim().toUpperCase(); if (!_carPend[k] || _carPend[k].sen === undefined) { delete _carPend[k]; a.o.estructura = a.est; } });
+        carInvalidar_(); render();
+      }
+      showToast('❌ No se guardó el sentido de ' + codigo + ': ' + e.message, 'error');
+    }
+  });
 }
 // Ordena para que las caras de una misma estructura queden juntas (respeta el orden del filtro).
 function carOrdenar_(arr) {
