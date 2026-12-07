@@ -1489,13 +1489,15 @@ function cfgPintarReglas_() {
       sw('ledCorrerAlProgramar', 'Correr el contrato si se programa tarde', 'Si nunca tuvo material ni programación y su inicio ya pasó, al programarlo por primera vez empieza hoy y conserva sus días') +
       sw('ledBloqueaOffline', 'No dejar contratar pantallas OFFLINE', 'Encendido: las ejecutivas no pueden en ninguna offline (tú siempre puedes). Apagado: pueden en todas. Para abrir solo una pantalla, déjalo encendido y usa el botón ✅ en esa pantalla del módulo LED') +
       sel('ledPausaQuien', 'Quién puede pausar y re-activar pautas LED', 'Botones ⏸ Pausar y ▶ RE-ACTIVAR de cada contrato en el módulo LED', [['DUENA_ADMIN', 'Ejecutiva dueña y administrador'], ['ADMIN', 'Solo administrador']])) +
+    caja('🗂️ Depuración del inventario', 'Mientras esté encendido, Jorge y Yesenia marcan cada elemento "Se queda" o "Se va".',
+      sw('decisionSeVa', 'Botones "Se queda / Se va"', 'Encendido: lo que "se va" queda bloqueado para reservas, contratos y renovaciones, y no sale en Disponibles ni en el Cotizador. Apagado: Nexus funciona como antes; las decisiones quedan guardadas en la bitácora y vuelven al encenderlo')) +
     caja('📄 Orden de contratación', 'Se aplica al contratar o renovar vallas, LED y Scrolling. Las ejecutivas siempre deben subir el PDF (salvo bonificadas y canje).',
       sw('pdfOpcionalAdmin', 'El administrador puede contratar sin subir la orden (PDF)', 'Encendido: para ti el PDF es opcional. Apagado: también a ti se te pide el PDF')) +
-    caja('🤝 Convenio ALACC (canje)', 'Pantallas que entran en el canje, su tarifa mensual y cuántos espacios de canje tiene cada pantalla al mes.',
+    caja('🤝 Convenio ALACC (canje)', 'Pantallas que entran en el canje, su tarifa mensual y cuántos canjes pueden estar al aire a la vez en cada pantalla.',
       '<div style="display:flex;flex-wrap:wrap;gap:12px;margin-bottom:14px">' +
         '<label style="font-size:12px;color:var(--muted)">Vigente desde<br><input type="date" value="' + esc(c.desde) + '" onchange="cfgCanjeSet_(\'desde\',this.value)" style="' + inpS + ';margin-top:4px"></label>' +
         '<label style="font-size:12px;color:var(--muted)">hasta<br><input type="date" value="' + esc(c.hasta) + '" onchange="cfgCanjeSet_(\'hasta\',this.value)" style="' + inpS + ';margin-top:4px"></label>' +
-        '<label style="font-size:12px;color:var(--muted)">Espacios por pantalla al mes<br><input type="number" min="0" max="50" value="' + esc(String(c.cupoMes)) + '" oninput="cfgCanjeSet_(\'cupoMes\',parseInt(this.value,10))" style="' + inpS + ';margin-top:4px;width:110px;text-align:right"></label>' +
+        '<label style="font-size:12px;color:var(--muted)">Canjes a la vez por pantalla<br><input type="number" min="0" max="50" value="' + esc(String(c.cupoMes)) + '" oninput="cfgCanjeSet_(\'cupoMes\',parseInt(this.value,10))" style="' + inpS + ';margin-top:4px;width:110px;text-align:right"></label>' +
       '</div>' +
       '<div style="display:grid;grid-template-columns:minmax(0,1fr) 130px 36px;gap:8px;font-size:11px;color:var(--muted);font-weight:700;margin-bottom:4px"><span>CÓDIGO DE PANTALLA</span><span>TARIFA / MES</span><span></span></div>' +
       (filas || '<div style="font-size:12px;color:var(--muted);padding:8px 0">Sin pantallas en el convenio.</div>') +
@@ -1632,6 +1634,7 @@ function checkLogin() {
   const saved = sessionStorage.getItem('zz_usuario');
   if (saved && USUARIOS_NOMBRES.includes(saved) && !sesionExpirada()) {
     _usuarioActual = saved;
+    setTimeout(() => decCargar_(true), 0);
     document.getElementById('loginOverlay').classList.add('hidden');
     document.getElementById('userBadgeName').textContent = saved.split(' ')[0];
     aplicarPermisoDashboard();
@@ -1683,6 +1686,7 @@ function completarLoginExitoso(user, data) {
   if (data.fbToken) sessionStorage.setItem('zz_fb_pase', data.fbToken);
   if (data.readOnly) sessionStorage.setItem('zz_readonly', '1'); else sessionStorage.removeItem('zz_readonly');
   _usuarioActual = user;
+  setTimeout(() => decCargar_(true), 0);
   document.getElementById('loginOverlay').classList.add('hidden');
   const displayName = user.split(' ')[0] + (isReadOnly() ? ' 👁️' : '');
   document.getElementById('userBadgeName').textContent = displayName;
@@ -1804,6 +1808,7 @@ function cerrarSesion() {
   nxFbOlvidar_();
   sessionStorage.removeItem('zz_usuario');
   _usuarioActual = null; _avisos = { pend: 0, cot: 0, nov: '' }; campanaPintar_();
+  DEC_MAP = {}; _decCargado = false;
   document.getElementById('loginOverlay').classList.remove('hidden');
   document.getElementById('loginPass').value = '';
   document.getElementById('loginError').textContent = '';
@@ -2115,6 +2120,7 @@ function onDataLoaded() {
   if (pptBtn)   pptBtn.style.display   = t === 'disponibles' ? 'block' : 'none';
   if (msBtn)    msBtn.style.display    = t === 'disponibles' ? 'block' : 'none';
   render();
+  decCargar_(false);
 }
 
 // ── CACHÉ ────────────────────────────────────────────────────
@@ -2208,7 +2214,7 @@ document.addEventListener('click', e => {
 });
 
 function updateStats() {
-  const dispCount = DATA.filter(v => v.estado==='DISPONIBLE' && !isBlocked(v.codigo)).length;
+  const dispCount = DATA.filter(v => v.estado==='DISPONIBLE' && !isBlocked(v.codigo) && !decSeVa_(v)).length;
   const resCount  = DATA.filter(v => v.estado==='RESERVADA' || (v.estado==='DISPONIBLE' && isBlocked(v.codigo))).length;
   document.getElementById('st-disp').textContent  = '● ' + dispCount + ' DISP.';
   document.getElementById('st-res').textContent   = '● ' + resCount + ' RESERV.';
@@ -2341,6 +2347,8 @@ function getFiltered() {
   const s = state.search.toLowerCase().trim();
   // Treat blocked (48h) as RESERVADA for filtering purposes
   if (state.tab === 'disponibles') {
+    // (2026-12-07) Lo marcado "Se va" no se ofrece: no sale en Disponibles (ni en su PPT/PDF/Excel).
+    d = d.filter(v => !decSeVa_(v));
     if (state.filterMesDisp) {
       // Disponibles A PARTIR de ese mes: ya libres ahora + las que se liberan en o antes del mes elegido
       d = d.filter(v => {
@@ -2574,7 +2582,7 @@ function qzEstaDisponibleEnMes(v, mesISO) {
 // El cotizador muestra TODO el inventario (menos lo marcado NO UTILIZAR / NO DISPONIBLE); la etiqueta dice
 // si está libre en el mes elegido o por qué no, y el filtro "Solo disponibles" restaura la vista antigua.
 let qzSoloDisponibles = false;
-function qzEsCotizable_(v) { const e = String(v.estado || '').toUpperCase(); return e !== 'NO UTILIZAR' && e !== 'NO DISPONIBLE'; }
+function qzEsCotizable_(v) { const e = String(v.estado || '').toUpperCase(); return e !== 'NO UTILIZAR' && e !== 'NO DISPONIBLE' && !decSeVa_(v); }
 function qzEtiquetaEstado_(v, mes) {
   const libre = qzEstaDisponibleEnMes(v, mes);
   if (esLEDtipo(v)) return libre ? { txt: 'Espacio LED disponible', color: 'var(--green)', libre: true } : { txt: 'LED sin espacios libres', color: 'var(--red)', libre: false };
@@ -6913,6 +6921,12 @@ function visBadge_(v, grande) {
 // Pide confirmación si alguna de las vallas (por código) o pantallas LED (por playerId) tiene visibilidad reducida.
 // Devuelve una promesa: true = seguir, false = cancelar.
 function visConfirmar_(codigos, playerIds) {
+  const seVa = (codigos || []).map(c => (DATA || []).find(x => String(x.codigo).trim() === String(c).trim()))
+    .concat((playerIds || []).map(visDePlayer_)).filter(v => decSeVa_(v));
+  if (seVa.length) {
+    showToast('🚫 ' + [...new Set(seVa.map(v => v.codigo))].join(', ') + ' se va: no admite reservas, contratos ni renovaciones nuevas', 'error');
+    return Promise.resolve(false);
+  }
   const vistos = {};
   const lista = [];
   (codigos || []).forEach(c => { const v = (DATA || []).find(x => String(x.codigo).trim() === String(c).trim()); if (v && visTexto_(v) && !vistos[v.codigo]) { vistos[v.codigo] = 1; lista.push(v); } });
@@ -6944,6 +6958,135 @@ function visConfirmar_(codigos, playerIds) {
   });
 }
 
+// ══════════════════════════════════════════════════════════════
+//  (2026-12-07) DECISIÓN "SE QUEDA / SE VA" — solo JORGE y YESENIA la ven y la cambian.
+//  "SE VA" bloquea en el acto reservas, contratos, renovaciones y traslados nuevos (lo hace
+//  cumplir el servidor); el contrato vigente sigue. Todos ven el candado; motivo y quién, solo ellos.
+// ══════════════════════════════════════════════════════════════
+// var (no let/const): render() y onDataLoaded() pueden correr antes de que el script llegue a esta línea.
+var DEC_USUARIOS_ = ['JORGE', 'YESENIA'];
+var DEC_MAP = {}, _decCargado = false, DEC_MOTIVO_DEF = 'Permiso municipal no se renueva';
+function decActiva_() { return (window.NX_REGLAS_PUB || {}).decisionSeVa !== false; }
+function decSeVa_(v) { return !!(v && v.se_va) && decActiva_(); }  // apagado en Configuración = como si no existiera
+function decPuede_() { return decActiva_() && DEC_USUARIOS_.indexOf(String(_usuarioActual || '').trim().toUpperCase()) >= 0; }
+function decDe_(v) { const d = DEC_MAP[v.codigo]; return d && d.decision ? d.decision : (v.se_va ? 'SE VA' : ''); }
+async function decCargar_(forzar) {
+  if (!decPuede_() || (_decCargado && !forzar)) return null;
+  try {
+    const r = await (await fetch(API_URL + '?action=decListar', { cache: 'no-store' })).json();
+    if (!r || !r.ok) return null;
+    DEC_MAP = {}; r.filas.forEach(f => { DEC_MAP[f.codigo] = f; });
+    if (r.motivoDefecto) DEC_MOTIVO_DEF = r.motivoDefecto;
+    _decCargado = true;
+    if (state.tab === 'inventario' || state.tab === 'disponibles') render();
+    return r.filas;
+  } catch (e) { return null; }
+}
+function decCandado_() {
+  return '<div style="font-size:11px;color:#f87171;text-align:center;padding:6px;font-weight:700">🚫 Sin reservas ni contratos nuevos</div>';
+}
+function decBadge_(v) {
+  if (!decActiva_() || (!v.se_va && decDe_(v) !== 'SE VA')) return '';
+  const d = DEC_MAP[v.codigo];
+  const det = decPuede_() && d && d.motivo ? '<div style="font-weight:500;opacity:.85;margin-top:2px">' + esc(d.motivo) + (d.por ? ' · ' + esc(d.por) : '') + '</div>' : '';
+  return '<div style="margin:4px 0;font-size:10.5px;font-weight:700;line-height:1.35;padding:4px 7px;border-radius:6px;background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.4);color:#f87171">🚫 SE VA' + (v.estado === 'CONTRATADA' ? ' · sigue el contrato actual hasta su fin' : '') + det + '</div>';
+}
+function decFila_(v) {
+  if (!decPuede_()) return '';
+  const act = decDe_(v);
+  const b = (val, txt, col) => {
+    const on = act === val;
+    return '<button onclick="event.stopPropagation();decAbrir(\'' + v.codigo + '\',\'' + (on ? 'PENDIENTE' : val) + '\')" title="' + (on ? 'Quitar la decisión' : txt) + '" style="flex:1;font-size:10px;font-weight:700;padding:4px 0;border-radius:6px;cursor:pointer;font-family:inherit;' +
+      (on ? 'background:' + col + '22;border:1px solid ' + col + ';color:' + col : 'background:transparent;border:1px solid var(--border);color:var(--muted)') + '">' + txt + '</button>';
+  };
+  return '<div onclick="event.stopPropagation()" style="display:flex;align-items:center;gap:4px;margin:4px 0 6px">' +
+    '<span style="font-size:9.5px;color:var(--muted);white-space:nowrap" title="Solo Jorge y Yesenia ven esto">🔒 ' + (act ? '' : 'Pendiente') + '</span>' +
+    b('SE QUEDA', 'Se queda', '#10b981') + b('SE VA', 'Se va', '#ef4444') + '</div>';
+}
+function decAbrir(codigo, decision) {
+  if (!decPuede_()) return;
+  const v = (DATA || []).find(x => x.codigo === codigo);
+  if (!v) return;
+  const apartados = [];
+  if (decision === 'SE VA') {
+    if (v.estado === 'RESERVADA' || isBlocked(codigo)) apartados.push('la reserva de ' + (v.cliente_reserva || '—') + ' (' + (v.ejecutiva_reserva || v.bloqueo_ejecutiva || '—') + ')');
+    if (v.reserva2_cliente) apartados.push('la ' + (v.estado === 'CONTRATADA' ? 'pre-reserva' : 'reserva en cola') + ' de ' + v.reserva2_cliente + ' (' + (v.reserva2_ejecutiva || '—') + ')');
+    if (v.prereserva2b_cliente) apartados.push('la pre-reserva en cola de ' + v.prereserva2b_cliente + ' (' + (v.prereserva2b_ejecutiva || '—') + ')');
+  }
+  const titulo = decision === 'SE VA' ? '🚫 ' + codigo + ' se va' : decision === 'SE QUEDA' ? '✅ ' + codigo + ' se queda' : '↩️ Quitar la decisión de ' + codigo;
+  const cuerpo = decision === 'SE VA'
+    ? '<div style="font-size:12.5px;line-height:1.5;margin-bottom:10px">Desde este momento nadie puede reservarlo, contratarlo ni renovarlo.' +
+        (v.estado === 'CONTRATADA' && v.cliente ? ' El contrato de <b>' + esc(v.cliente) + '</b> sigue hasta el ' + esc(v.termino || '—') + '.' : '') + '</div>' +
+      (apartados.length ? '<div style="font-size:12px;color:#fbbf24;margin-bottom:10px">Se cancela ' + apartados.map(esc).join(' y ') + ', y se le avisa por correo.</div>' : '') +
+      '<label style="font-size:11px;color:var(--muted);text-transform:none;letter-spacing:0">Motivo</label>' +
+      '<input id="decMotivo" type="text" maxlength="200" value="' + esc(DEC_MOTIVO_DEF) + '" style="width:100%;box-sizing:border-box;margin:4px 0 4px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:9px 10px;font-size:13px;font-family:inherit">'
+    : decision === 'SE QUEDA'
+    ? '<div style="font-size:12.5px;line-height:1.5">Queda marcado para seguir en el inventario. No cambia nada para las ejecutivas.</div>'
+    : '<div style="font-size:12.5px;line-height:1.5">Vuelve a "Pendiente".' + (decDe_(v) === 'SE VA' ? ' Se puede reservar y contratar otra vez.' : '') + '</div>';
+  const col = decision === 'SE VA' ? '#ef4444' : decision === 'SE QUEDA' ? '#10b981' : '#f59e0b';
+  const ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed;inset:0;z-index:10060;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px';
+  ov.innerHTML = '<div style="background:var(--surface);border:1px solid ' + col + '88;border-radius:14px;max-width:440px;width:100%;padding:18px 18px 14px;box-shadow:0 10px 40px rgba(0,0,0,.5)">' +
+    '<div style="font-size:15px;font-weight:800;color:' + col + ';margin-bottom:4px">' + esc(titulo) + '</div>' +
+    '<div style="font-size:11.5px;color:var(--muted);margin-bottom:12px">' + esc(String(v.direccion || '').slice(0, 70)) + '</div>' + cuerpo +
+    '<div id="decErr" style="font-size:11.5px;color:#f87171;margin-top:6px;min-height:14px"></div>' +
+    '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px">' +
+      '<button id="decNo" style="background:transparent;border:1px solid var(--border);border-radius:8px;color:var(--text);padding:9px 14px;cursor:pointer">Cancelar</button>' +
+      '<button id="decSi" style="background:' + col + ';border:none;border-radius:8px;color:#000;font-weight:800;padding:9px 16px;cursor:pointer">Confirmar</button>' +
+    '</div></div>';
+  document.body.appendChild(ov);
+  ov.querySelector('#decNo').onclick = () => ov.remove();
+  ov.querySelector('#decSi').onclick = async () => {
+    const btn = ov.querySelector('#decSi'), err = ov.querySelector('#decErr');
+    const motivo = decision === 'SE VA' ? ov.querySelector('#decMotivo').value.trim() : '';
+    if (decision === 'SE VA' && !motivo) { err.textContent = 'Escribe el motivo'; return; }
+    btn.disabled = true; btn.textContent = 'Guardando…'; err.textContent = '';
+    try {
+      const r = await (await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'decGuardar', codigo, decision, motivo }) })).json();
+      if (!r || !r.ok) throw new Error((r && r.error) || 'No se pudo guardar');
+      DEC_MAP[codigo] = Object.assign({}, DEC_MAP[codigo] || { codigo }, { decision: r.decision, motivo: r.motivo, por: r.por, fecha: r.fecha });
+      v.se_va = r.decision === 'SE VA';
+      if (r.canceladas && r.canceladas.length) {
+        removeBloqueo(codigo);
+        if (v.estado === 'RESERVADA') { v.estado = 'DISPONIBLE'; v.cliente_reserva = ''; v.ejecutiva_reserva = ''; v.bloqueo_expira = ''; v.bloqueo_ejecutiva = ''; }
+        v.reserva2_cliente = ''; v.reserva2_ejecutiva = ''; v.prereserva2b_cliente = ''; v.prereserva2b_ejecutiva = '';
+      }
+      ov.remove(); render();
+      showToast(r.decision === 'SE VA' ? '🚫 ' + codigo + ' se va' + (r.canceladas.length ? ' · ' + r.canceladas.length + ' reserva(s) cancelada(s)' : '')
+        : r.decision === 'SE QUEDA' ? '✅ ' + codigo + ' se queda' : '↩️ ' + codigo + ' quedó pendiente', 'success');
+    } catch (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = 'Confirmar'; }
+  };
+}
+async function decExportar() {
+  if (!decPuede_()) return;
+  showToast('⏳ Armando el Excel de decisiones…', 'info');
+  try {
+    const filas = await decCargar_(true);
+    if (!filas) throw new Error('No se pudo leer la bitácora');
+    if (typeof XLSX === 'undefined') await cargarScript_(['https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js']);
+    const txt = d => d === 'SE VA' ? 'Se va' : d === 'SE QUEDA' ? 'Se queda' : 'Pendiente';
+    const orden = { '': 0, 'SE VA': 1, 'SE QUEDA': 2 };
+    const lista = filas.slice().sort((a, b) => (orden[a.decision] || 0) - (orden[b.decision] || 0) || String(a.lugar).localeCompare(String(b.lugar)) || String(a.codigo).localeCompare(String(b.codigo)));
+    const aoa = [['Código', 'Ciudad', 'Tipo', 'Dirección', 'Ubicación en Maps', 'Estado', 'Cliente actual', 'Fin de contrato', 'Decisión', 'Motivo', 'Decidió', 'Fecha de la decisión']];
+    lista.forEach(f => {
+      const maps = (f.lat && f.lon) ? 'https://www.google.com/maps?q=' + f.lat + ',' + f.lon : '';
+      aoa.push([f.codigo, f.lugar, f.tipo, f.direccion, maps ? 'Ver en Maps' : 'Sin coordenadas', f.estado, f.cliente || '—', f.termino || '—', txt(f.decision), f.motivo, f.por, f.fecha]);
+    });
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    lista.forEach((f, i) => { if (f.lat && f.lon) { const c = ws[XLSX.utils.encode_cell({ r: i + 1, c: 4 })]; c.l = { Target: 'https://www.google.com/maps?q=' + f.lat + ',' + f.lon }; } });
+    ws['!cols'] = [{wch:18},{wch:14},{wch:16},{wch:45},{wch:16},{wch:13},{wch:30},{wch:14},{wch:11},{wch:32},{wch:10},{wch:17}];
+    ws['!autofilter'] = { ref: 'A1:L' + aoa.length };
+    const cuenta = d => filas.filter(f => f.decision === d).length;
+    const res = XLSX.utils.aoa_to_sheet([['Decisión', 'Elementos'], ['Pendiente', cuenta('')], ['Se va', cuenta('SE VA')], ['Se queda', cuenta('SE QUEDA')], ['Total', filas.length]]);
+    res['!cols'] = [{wch:14},{wch:10}];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Decisiones');
+    XLSX.utils.book_append_sheet(wb, res, 'Resumen');
+    XLSX.writeFile(wb, 'ZAZANEXUS_Decisiones_' + fechaLocalISO_() + '.xlsx');
+    showToast('✅ Excel listo: ' + cuenta('') + ' pendientes · ' + cuenta('SE VA') + ' se van · ' + cuenta('SE QUEDA') + ' se quedan', 'success');
+  } catch (e) { showToast('❌ ' + e.message, 'error'); }
+}
+
 function renderCard(v) {
   const fotoCard = cldOptimizar(localStorage.getItem('zz_foto_' + v.codigo) || v.foto, 500);
   const fotoPosCard = localStorage.getItem('zz_fotopos_' + v.codigo) || 'center';
@@ -6965,7 +7108,8 @@ function renderCard(v) {
   const efectivoReservada = v.estado === 'RESERVADA' || bloqueo;
   const esLEDv = (v.tipo || '').toUpperCase().indexOf('LED') >= 0;
   const esScrollingV = esScrollingTipo(v);
-  const rBtn = esScrollingV
+  const rBtn = decSeVa_(v) ? decCandado_()
+    : esScrollingV
     ? (function () {
         const libres = espaciosScrollingDisponibles(v);
         const ocupados = SCR_CAPACIDAD - libres;
@@ -7009,7 +7153,7 @@ function renderCard(v) {
       '<div class="card-header"><div class="card-codigo">' + v.codigo + '</div>' + (esProximaDisp ? badgeEstado : '<div class="estado-badge ' + (bloqueo ? 'eb-RESERVADA' : ec(v.estado)) + '">' + (bloqueo ? 'RESERVADA' : v.estado) + '</div>') + '</div>' +
       '<div class="card-dir">' + esc(v.direccion) + '</div>' +
       '<div class="card-meta"><span class="meta-tag">' + v.tipo + '</span>' + (esc(v.medidas) ? '<span class="meta-tag">' + esc(v.medidas) + '</span>' : '') + '<span class="meta-tag">' + esc(v.lugar) + '</span></div>' +
-      aHtml + visBadge_(v) +
+      aHtml + visBadge_(v) + decBadge_(v) + decFila_(v) +
       (v.estado === 'CONTRATADA' && esc(v.reserva2_cliente) ? '<div style="font-size:9px;color:#818cf8;font-weight:600;margin-bottom:4px">🔄 Pre-reservada: ' + esc(v.reserva2_cliente) + (esc(v.prereserva2b_cliente) ? ' (+1 en cola)' : '') + '</div>' : '') +
       (v.estado === 'RESERVADA' && esc(v.reserva2_cliente) ? '<div style="font-size:9px;color:#818cf8;font-weight:600;margin-bottom:4px">🔔 2ª reserva en cola: ' + esc(v.reserva2_cliente) + (esc(v.reserva2_ejecutiva) ? ' (' + esc(v.reserva2_ejecutiva) + ')' : '') + '</div>' : '') +
       (v.estado === 'CONTRATADA' && v.termino && !v.alerta ? (function(){
@@ -10411,7 +10555,8 @@ function toggleMenuExport(ev, ctx) {
       tile(icPPT, 'PPT', 'Láminas', cfg.ppt, '#fb923c') +
       tile(icPDF, 'PDF', 'Para enviar', cfg.pdf, '#f87171') +
       tile(icXLS, 'Excel', 'Listado', cfg.xls, '#34d399') +
-    '</div><div style="font-size:11px;color:var(--muted);margin-top:10px;text-align:center">' + n + (n === 1 ? ' elemento' : ' elementos') + ' · agrupados por ciudad</div>';
+    '</div><div style="font-size:11px;color:var(--muted);margin-top:10px;text-align:center">' + n + (n === 1 ? ' elemento' : ' elementos') + ' · agrupados por ciudad</div>' +
+    (decPuede_() ? '<button onclick="document.getElementById(\'menuExportDisp\').remove();decExportar()" style="width:100%;margin-top:10px;background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.35);border-radius:10px;color:var(--text);font-size:12px;font-weight:700;padding:10px;cursor:pointer;font-family:inherit">📋 Excel de decisiones: se queda / se va<div style="font-size:10.5px;color:var(--muted);font-weight:500;margin-top:2px">Todo el inventario · pendientes incluidos</div></button>' : '');
   document.body.appendChild(m);
   setTimeout(() => document.addEventListener('click', function cerrar(e) { const mm = document.getElementById('menuExportDisp'); if (mm && !mm.contains(e.target)) mm.remove(); document.removeEventListener('click', cerrar); }), 0);
 }
@@ -12249,16 +12394,15 @@ function ledCodigoDePlayer_(pid) {
   return el ? el.codigo : pid;
 }
 function ledTarifaCanje_(codigo) { return LED_CANJE_ALACC.pantallas[ledCodigoBase_(codigo)] || 0; }
-// (2026-11-17) el cupo del canje es POR PANTALLA: cupoMes espacios al mes en cada pantalla del convenio
+// (2026-12-03) El cupo es cuántos canjes están AL AIRE A LA VEZ en cada pantalla. Debe coincidir con ledCanjeMaxALaVez_ del Code.gs.
 function ledCanjeCupoTotal_() { return LED_CANJE_ALACC.cupoMes * Object.keys(LED_CANJE_ALACC.pantallas).length; }
-function ledCanjeUsadosPorPantalla_(mes) {
-  const u = {};
-  ledCanjeDelMes_(mes).forEach(c => { const k = ledCodigoBase_(ledCodigoDePlayer_(c.playerId) || c.nombrePantalla || ''); u[k] = (u[k] || 0) + 1; });
-  return u;
+function ledCanjeBaseDe_(c) { return ledCodigoBase_(ledCodigoDePlayer_(c.playerId) || c.nombrePantalla || ''); }
+function ledCanjesEntre_(ini, fin) {
+  return ((_ledData && _ledData.contratos) || []).filter(c => c.tipo === 'CANJE' && c.estado !== 'CANCELADO' && c.inicio <= fin && c.fin >= ini);
 }
-function ledCanjeLlenas_(mes) { const u = ledCanjeUsadosPorPantalla_(mes); return Object.keys(LED_CANJE_ALACC.pantallas).filter(k => (u[k] || 0) >= LED_CANJE_ALACC.cupoMes); }
-function ledCanjeDelMes_(mes) {
-  return ((_ledData && _ledData.contratos) || []).filter(c => c.tipo === 'CANJE' && c.estado !== 'CANCELADO' && String(c.inicio || '').slice(0, 7) === mes && String(c.traslado || '').indexOf('MOVIDO DESDE') !== 0);
+function ledCanjeMaxALaVez_(codigoBase, ini, fin) {
+  const rel = ledCanjesEntre_(ini, fin).filter(c => c.estado !== 'PAUSADO' && ledCanjeBaseDe_(c) === codigoBase);
+  return [ini].concat(rel.map(c => c.inicio).filter(d => d > ini)).reduce((m, d) => Math.max(m, rel.filter(c => c.inicio <= d && c.fin >= d).length), 0);
 }
 function ledHoyLocal_() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 // (2026-11-06) Un contrato ocupa puesto HOY solo si ya empezó; los futuros se muestran como "Próximos"
@@ -12279,15 +12423,16 @@ function ledInicioEfectivo_(c) { return (c.progInicio && c.progInicio > c.inicio
 function ledAlAire_(c) { return c.activo && ledInicioEfectivo_(c) <= ledHoyLocal_(); }
 function ledMesTexto_(mes) { return LED_MESES_ES[parseInt(mes.slice(5, 7), 10) - 1] + ' ' + mes.slice(0, 4); }
 function ledKpiCanje_() {
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = ledHoyLocal_();
   if (hoy < LED_CANJE_ALACC.desde || hoy > LED_CANJE_ALACC.hasta) return '';
-  const mes = hoy.slice(0, 7), usados = ledCanjeDelMes_(mes), llenas = ledCanjeLlenas_(mes);
-  const lleno = llenas.length >= Object.keys(LED_CANJE_ALACC.pantallas).length;
-  const det = usados.length ? usados.map(c => ledCodigoDePlayer_(c.playerId) + ' · ' + c.cliente).join(' / ') : 'Vigente hasta 31-dic-2026 · no acumulable';
-  return '<div class="led-kpi" onclick="ledAbrirCanjeLista_(\'' + mes + '\')" title="Ver las pantallas en canje ALACC" style="cursor:pointer;' + (lleno ? 'border-color:rgba(251,146,60,.55)' : 'border-color:rgba(129,140,248,.45)') + '">' +
-    '<b style="color:' + (lleno ? '#fb923c' : '#a5b4fc') + '">' + usados.length + ' / ' + ledCanjeCupoTotal_() + '</b>' +
-    '<span>Canje ALACC · ' + ledMesTexto_(mes) + '</span>' +
-    '<small>' + esc(lleno ? 'Cupo lleno: los siguientes se cobran' : (llenas.length ? 'Llenas: ' + llenas.join(', ') : LED_CANJE_ALACC.cupoMes + ' por pantalla')) + '</small></div>';
+  const pant = Object.keys(LED_CANJE_ALACC.pantallas).sort();
+  const alAire = ledCanjesEntre_(hoy, hoy).filter(c => c.estado !== 'PAUSADO').length;
+  const llenas = pant.filter(k => ledCanjeMaxALaVez_(k, hoy, hoy) >= LED_CANJE_ALACC.cupoMes);
+  const lleno = llenas.length >= pant.length;
+  return '<div class="led-kpi" onclick="ledAbrirCanjeLista_(\'' + hoy.slice(0, 7) + '\')" title="Ver las pantallas en canje ALACC" style="cursor:pointer;' + (lleno ? 'border-color:rgba(251,146,60,.55)' : 'border-color:rgba(129,140,248,.45)') + '">' +
+    '<b style="color:' + (lleno ? '#fb923c' : '#a5b4fc') + '">' + alAire + ' / ' + ledCanjeCupoTotal_() + '</b>' +
+    '<span>Canje ALACC · al aire hoy</span>' +
+    '<small>' + esc(lleno ? 'Cupo lleno: los siguientes se cobran' : (llenas.length ? 'Llenas: ' + llenas.join(', ') : LED_CANJE_ALACC.cupoMes + ' a la vez por pantalla')) + '</small></div>';
 }
 // (2026-11-17) Ventana con las pantallas en canje ALACC del mes: marca, periodo y ejecutiva que lo solicitó
 function ledAbrirCanjeLista_(mes) {
@@ -12297,8 +12442,9 @@ function ledAbrirCanjeLista_(mes) {
   const marca = c => String(c.cliente || '').replace(/^ALACC\s*·\s*/i, '');
   const fecha = f => f ? f.slice(8, 10) + '/' + f.slice(5, 7) + '/' + f.slice(0, 4) : '';
   const estado = c => c.estado === 'PAUSADO' ? '<span style="color:#fbbf24">⏸ Pausada</span>' : (c.fin < hoy ? '<span style="color:var(--muted)">Terminó</span>' : (c.inicio > hoy ? '<span style="color:#a5b4fc">Próxima</span>' : '<span style="color:#4ade80">Al aire</span>'));
-  const canjes = ledCanjeDelMes_(mes).slice().sort((a, b) => (ledCodPantalla_(a) + a.inicio).localeCompare(ledCodPantalla_(b) + b.inicio));
-  const excedentes = ((_ledData && _ledData.contratos) || []).filter(c => c.tipo !== 'CANJE' && c.estado !== 'CANCELADO' && /^ALACC\s*·/i.test(String(c.cliente || '')) && String(c.inicio || '').slice(0, 7) === mes);
+  const mIni = mes + '-01', mFin = mes + '-31', esMesActual = mes === hoy.slice(0, 7);
+  const canjes = ledCanjesEntre_(mIni, mFin).sort((a, b) => (ledCodPantalla_(a) + a.inicio).localeCompare(ledCodPantalla_(b) + b.inicio));
+  const excedentes = ((_ledData && _ledData.contratos) || []).filter(c => c.tipo !== 'CANJE' && c.estado !== 'CANCELADO' && /^ALACC\s*·/i.test(String(c.cliente || '')) && c.inicio <= mFin && c.fin >= mIni);
   const th = 'text-align:left;padding:6px 8px;font-size:10.5px;color:var(--muted);font-weight:700;letter-spacing:.4px;border-bottom:1px solid var(--border)';
   const td = 'padding:9px 10px;border-bottom:1px solid rgba(255,255,255,.06);font-size:13px;vertical-align:top';
   const tabla = lista => '<table style="width:100%;border-collapse:collapse;table-layout:auto"><thead><tr>' +
@@ -12308,35 +12454,22 @@ function ledAbrirCanjeLista_(mes) {
       '<td style="' + td + ';white-space:nowrap">' + fecha(c.inicio) + ' → ' + fecha(c.fin) + '</td>' +
       '<td style="' + td + '">' + esc(c.ejecutiva || '—') + '</td>' +
       '<td style="' + td + ';white-space:nowrap">' + estado(c) + '</td></tr>'; }).join('') + '</tbody></table>';
-  const usadosP = ledCanjeUsadosPorPantalla_(mes);
-  const chips = Object.keys(LED_CANJE_ALACC.pantallas).sort().map(k => { const n = usadosP[k] || 0, lleno = n >= LED_CANJE_ALACC.cupoMes;
+  const chips = Object.keys(LED_CANJE_ALACC.pantallas).sort().map(k => { const n = esMesActual ? ledCanjeMaxALaVez_(k, hoy, hoy) : ledCanjeMaxALaVez_(k, mIni, mFin), lleno = n >= LED_CANJE_ALACC.cupoMes;
     return '<span style="display:inline-block;margin:2px 4px 2px 0;padding:3px 8px;border-radius:6px;font-size:11px;border:1px solid ' + (lleno ? 'rgba(251,146,60,.5)' : 'var(--border)') + ';color:' + (lleno ? '#fb923c' : (n ? '#a5b4fc' : 'var(--muted)')) + '"><b>' + k + '</b> ' + n + '/' + LED_CANJE_ALACC.cupoMes + '</span>'; }).join('');
   const mover = d => { const [y, m] = mes.split('-').map(Number); const x = new Date(y, m - 1 + d, 1); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0'); };
   const ant = mover(-1), sig = mover(1);
   const bt = (m, t, ok) => '<button ' + (ok ? 'onclick="ledAbrirCanjeLista_(\'' + m + '\')"' : 'disabled') + ' style="padding:5px 12px;border-radius:7px;border:1px solid var(--border);background:transparent;color:' + (ok ? 'var(--text)' : 'var(--muted)') + ';cursor:' + (ok ? 'pointer' : 'default') + ';font-family:inherit">' + t + '</button>';
   document.querySelector('#modalOverlay .modal')?.classList.add('modal-ancho');
   document.getElementById('modalTitle').textContent = '🔄 Canje ALACC · ' + ledMesTexto_(mes);
-  document.getElementById('modalSubtitle').textContent = canjes.length + ' de ' + ledCanjeCupoTotal_() + ' espacios usados (' + LED_CANJE_ALACC.cupoMes + ' por pantalla)';
+  document.getElementById('modalSubtitle').textContent = canjes.length + (canjes.length === 1 ? ' canje' : ' canjes') + ' en el mes · máximo ' + LED_CANJE_ALACC.cupoMes + ' al aire a la vez por pantalla';
   document.getElementById('modalBody').innerHTML =
     '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">' +
       bt(ant, '← ' + ledMesTexto_(ant), ant >= LED_CANJE_ALACC.desde.slice(0, 7)) + bt(sig, ledMesTexto_(sig) + ' →', sig <= LED_CANJE_ALACC.hasta.slice(0, 7)) + '</div>' +
-    '<div style="margin-bottom:12px">' + chips + '</div>' +
+    '<div style="margin-bottom:12px"><div style="font-size:11px;color:var(--muted);margin-bottom:4px">' + (esMesActual ? 'Al aire hoy en cada pantalla' : 'Máximo a la vez en el mes, por pantalla') + '</div>' + chips + '</div>' +
     (canjes.length ? tabla(canjes) : '<div style="padding:18px;text-align:center;color:var(--muted);font-size:12.5px">No hay pantallas en canje este mes.</div>') +
     (excedentes.length ? '<div style="margin:16px 0 6px;font-size:12px;font-weight:800;color:#fb923c">Excedentes pagados por ALACC (' + excedentes.length + ')</div>' + tabla(excedentes) : '');
   document.getElementById('modalOverlay').classList.add('open');
 }
-function ledBarraCanje_() {
-  const hoy = new Date().toISOString().slice(0, 10);
-  if (hoy < LED_CANJE_ALACC.desde || hoy > LED_CANJE_ALACC.hasta) return '';
-  const mes = hoy.slice(0, 7), usados = ledCanjeDelMes_(mes), llenas = ledCanjeLlenas_(mes);
-  const lleno = llenas.length > 0;
-  return '<div style="margin:0 0 14px;padding:10px 14px;border-radius:10px;border:1px solid ' + (lleno ? 'rgba(251,146,60,.5)' : 'rgba(129,140,248,.5)') + ';background:' + (lleno ? 'rgba(251,146,60,.08)' : 'rgba(129,140,248,.08)') + ';font-size:12.5px">' +
-    '<b>🔄 Canje ALACC · ' + ledMesTexto_(mes) + ':</b> ' + usados.length + ' de ' + ledCanjeCupoTotal_() + ' espacios usados (' + LED_CANJE_ALACC.cupoMes + ' por pantalla)' +
-    (lleno ? ' <span style="color:#fb923c;font-weight:700">· cupo lleno en ' + esc(llenas.join(', ')) + ': ahí los siguientes de este mes se cobran ($600 / BIESS $2.000 / en L $3.000 + IVA)</span>' : '') +
-    (usados.length ? '<div style="color:var(--muted);font-size:11.5px;margin-top:3px">' + usados.map(c => esc(ledCodigoDePlayer_(c.playerId)) + ' · ' + esc(c.cliente) + ' (' + c.inicio.slice(8) + '–' + c.fin.slice(8) + ')').join(' · ') + '</div>' : '') +
-    '<div style="color:var(--muted);font-size:11px;margin-top:3px">Convenio vigente hasta el 31-dic-2026 · ' + Object.keys(LED_CANJE_ALACC.pantallas).length + ' pantallas · ' + LED_CANJE_ALACC.cupoMes + ' espacios por pantalla al mes · no acumulable</div></div>';
-}
-
 let ledMultiSel = new Set();
 let _ledContenedorActual = null;
 let _ledMultiPdfBase64 = null, _ledMultiPdfFile = null;
@@ -12377,7 +12510,7 @@ function openModalMultiContratoLED() {
         <button type="button" id="lm-tipo-canje" onclick="lmSetTipo('CANJE')" style="flex:1;border:none;border-radius:7px;padding:8px;font-size:13px;font-weight:800;cursor:pointer;background:transparent;color:var(--muted)">🔄 Canje ALACC</button>
       </div>
       <div id="lm-canje-box" style="display:none;border:1px solid rgba(129,140,248,.45);background:rgba(129,140,248,.07);border-radius:10px;padding:12px;margin-bottom:12px">
-        <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Contrato ALACC: 2 espacios por mes calendario en CADA pantalla del convenio, no acumulables. Desde el 3ro del mes en una misma pantalla se cobra la tarifa del contrato (+ IVA). El espacio cuenta en el mes en que empieza y puede pasar al mes siguiente (máximo un mes de duración).</div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Contrato ALACC: hay un máximo de canjes al aire a la vez en CADA pantalla del convenio. Si en esas fechas ya está lleno, se cobra la tarifa del contrato (+ IVA). Cada canje dura máximo un mes.</div>
         <div class="form-group" style="margin-bottom:10px"><label>Marca que pauta ALACC (obligatorio)</label><input type="text" id="lm-canje-marca" placeholder="Ej: SUPERMAXI, ETAFASHION" style="text-transform:uppercase" oninput="this.value=this.value.toUpperCase();checkLEDMultiForm()"></div>
         <div id="lm-canje-detalle" style="font-size:12.5px"></div>
       </div>
@@ -12515,23 +12648,21 @@ function lmCanjeActualizar_() {
   const ini = document.getElementById('lm-inicio')?.value || '', fin = document.getElementById('lm-fin')?.value || '';
   const items = ledMultiElementos_();
   let error = '';
-  if (ini && fin && Math.round((new Date(fin + 'T00:00:00Z') - new Date(ini + 'T00:00:00Z')) / 86400000) + 1 > 31) error = 'Cada espacio de canje dura máximo un mes (31 días). Para más tiempo registra otro canje que empiece el mes siguiente.';
+  if (ini && fin && Math.round((new Date(fin + 'T00:00:00Z') - new Date(ini + 'T00:00:00Z')) / 86400000) + 1 > 31) error = 'Cada espacio de canje dura máximo un mes (31 días). Para más tiempo registra otro canje a continuación.';
   else if (ini && (ini < LED_CANJE_ALACC.desde || fin > LED_CANJE_ALACC.hasta)) error = 'El convenio solo está vigente del 01-mar-2026 al 31-dic-2026.';
   const fuera = items.filter(x => !ledTarifaCanje_(x.el.codigo));
   if (!error && fuera.length) error = 'No están en el convenio: ' + fuera.map(x => x.el.codigo).join(', ') + '. Quítalas de la selección.';
-  const mes = (ini || new Date().toISOString()).slice(0, 7);
-  const usadosP = ledCanjeUsadosPorPantalla_(mes);
-  const usados0 = ledCanjeDelMes_(mes).length;
+  const d1 = ini || ledHoyLocal_(), d2 = fin && fin >= d1 ? fin : d1, nuevos = {};
   let pagar = 0;
   const filas = items.map(x => {
     const tar = ledTarifaCanje_(x.el.codigo);
     if (!tar) return '<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.08);color:var(--muted)"><span>' + esc(x.el.codigo) + '</span><span>No está en el convenio</span></div>';
     const kb = ledCodigoBase_(x.el.codigo);
-    const enCanje = (usadosP[kb] || 0) < LED_CANJE_ALACC.cupoMes; if (enCanje) usadosP[kb] = (usadosP[kb] || 0) + 1; else pagar += tar;
+    const enCanje = ledCanjeMaxALaVez_(kb, d1, d2) + (nuevos[kb] || 0) < LED_CANJE_ALACC.cupoMes; if (enCanje) nuevos[kb] = (nuevos[kb] || 0) + 1; else pagar += tar;
     return '<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.08)"><span><b>' + esc(x.el.codigo) + '</b> <span style="color:var(--muted);font-size:11px">' + esc(String(x.el.direccion || '').slice(0, 34)) + '</span></span>' +
-      (enCanje ? '<span style="color:#4ade80;font-weight:700">Canje · $0</span>' : '<span style="color:#fb923c;font-weight:700">Ya usó sus ' + LED_CANJE_ALACC.cupoMes + ' del mes · Pagada · $' + tar.toLocaleString('en-US') + ' + IVA</span>') + '</div>';
+      (enCanje ? '<span style="color:#4ade80;font-weight:700">Canje · $0</span>' : '<span style="color:#fb923c;font-weight:700">Ya tiene ' + LED_CANJE_ALACC.cupoMes + ' al aire en esas fechas · Pagada · $' + tar.toLocaleString('en-US') + ' + IVA</span>') + '</div>';
   }).join('');
-  box.innerHTML = '<div style="margin-bottom:6px"><b>' + ledMesTexto_(mes) + ':</b> ' + usados0 + ' de ' + ledCanjeCupoTotal_() + ' espacios de canje ya usados (' + LED_CANJE_ALACC.cupoMes + ' por pantalla)</div>' + filas +
+  box.innerHTML = '<div style="margin-bottom:6px">Máximo <b>' + LED_CANJE_ALACC.cupoMes + ' canjes al aire a la vez</b> por pantalla</div>' + filas +
     (pagar ? '<div style="margin-top:8px;color:#fb923c;font-weight:700">Excedente a facturar a ALACC: $' + pagar.toLocaleString('en-US') + ' + IVA</div>' : '') +
     (error ? '<div style="margin-top:8px;color:#f87171;font-weight:700">⚠️ ' + esc(error) + '</div>' : '');
   return error;
@@ -13707,7 +13838,7 @@ async function confirmarMaterialLED(idContrato, playerId, pantalla, cliente, btn
 // (iaConsultar) solo reenvía ese texto a Gemini con la API key.
 // ══════════════════════════════════════════════════════════════
 let iaMensajes = [];
-let iaChatAbierto = false;
+var iaChatAbierto = false; // (2026-12-07) var: checkLogin la usa antes de llegar aquí (con let fallaba al recargar sin acceso a la IA)
 
 // El panel es markup estático (ya está en el HTML, junto a
 // #floatingBar) — no se reconstruye por pestaña, así que el
