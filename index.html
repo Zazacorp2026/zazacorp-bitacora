@@ -657,6 +657,10 @@
     <input type="checkbox" id="chkSoloVisReducida" onchange="state.soloVisReducida=this.checked;state.page=1;render()" style="cursor:pointer">
     👁️‍🗨️ Solo visibilidad reducida
   </label>
+  <label id="chkSinFotoWrap" title="Elementos que todavía no tienen foto en la bitácora" style="display:none;align-items:center;gap:6px;background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.35);border-radius:8px;padding:7px 10px;font-size:11.5px;color:#4ade80;cursor:pointer;white-space:nowrap">
+    <input type="checkbox" id="chkSoloSinFoto" onchange="state.soloSinFoto=this.checked;state.page=1;render()" style="cursor:pointer">
+    📷 Solo sin foto
+  </label>
   <label id="chkMostrarReservadasWrap" style="display:none;align-items:center;gap:6px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:7px 10px;font-size:11.5px;color:var(--text);cursor:pointer;white-space:nowrap;font-family:'Space Grotesk',sans-serif">
     <input type="checkbox" id="chkMostrarReservadas" checked onchange="toggleMostrarReservadasDisp(this.checked)" style="cursor:pointer">
     Mostrar reservadas
@@ -680,6 +684,7 @@
     <button id="btnClearMes" onclick="limpiarFiltroMes()" style="display:none;background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.4);border-radius:6px;color:#ef4444;font-size:11px;font-weight:700;padding:6px 9px;cursor:pointer">✕ Quitar</button>
   </div>
   <button id="btnInvPPT" onclick="toggleMenuExport(event,'inv')" title="Exportar en PowerPoint, PDF o Excel" style="background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.4);border-radius:8px;color:var(--accent);font-size:11px;font-weight:700;padding:7px 12px;cursor:pointer;font-family:'Space Grotesk',sans-serif;white-space:nowrap;transition:all .2s" onmouseover="this.style.background='rgba(245,158,11,.25)'" onmouseout="this.style.background='rgba(245,158,11,.12)'">⬇ Exportar ▾</button>
+  <button id="btnInvFotos" onclick="abrirFotos_()" title="Subir o reemplazar fotos (van a Cloudinary y a la bitácora)" style="display:none;background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.4);border-radius:8px;color:#4ade80;font-size:11px;font-weight:700;padding:7px 12px;cursor:pointer;font-family:'Space Grotesk',sans-serif;white-space:nowrap">📷 Actualizar fotos</button>
   <button id="btnInvOmni" onclick="omniExportarInventario()" style="display:none;background:rgba(56,189,248,.1);border:1px solid rgba(56,189,248,.4);border-radius:8px;color:#38bdf8;font-size:11px;font-weight:700;padding:7px 12px;cursor:pointer;font-family:'Space Grotesk',sans-serif;white-space:nowrap;transition:all .2s" title="Excel con el formato que pide Omniooh (solo admin)">📤 Para Omniooh</button>
   <button id="btnMultiSelectInv" onclick="toggleMultiSelectInv()" style="background:rgba(139,92,246,.12);border:1px solid rgba(139,92,246,.35);border-radius:8px;color:#a78bfa;font-size:11px;font-weight:700;padding:7px 14px;cursor:pointer;font-family:'Space Grotesk',sans-serif;white-space:nowrap;transition:all .2s" onmouseover="this.style.background='rgba(139,92,246,.25)'" onmouseout="this.style.background='rgba(139,92,246,.12)'">☐ Seleccionar</button>
       <button id="btnMultiSelect" onclick="toggleMultiSelect()" style="display:none;background:rgba(59,130,246,.12);border:1px solid rgba(59,130,246,.35);border-radius:8px;color:#3b82f6;font-size:11px;font-weight:700;padding:7px 14px;cursor:pointer;font-family:'Space Grotesk',sans-serif;white-space:nowrap;transition:all .2s" onmouseover="this.style.background='rgba(59,130,246,.25)'" onmouseout="this.style.background='rgba(59,130,246,.12)'">☐ Selección múltiple</button>
@@ -1311,6 +1316,8 @@ function nxAplicarCfgPublica_(c) {
     Object.keys(NX_GESTIONA_TAMBIEN).forEach(k => delete NX_GESTIONA_TAMBIEN[k]); Object.assign(NX_GESTIONA_TAMBIEN, c.gestiona || {});
     IA_USUARIOS_AUTORIZADOS.clear(); (c.ia || []).forEach(n => IA_USUARIOS_AUTORIZADOS.add(n));
     CAR_USR = Array.isArray(c.caras) ? c.caras.slice() : null;
+    FOT_USR = Array.isArray(c.fotos) ? c.fotos.slice() : null;
+    try { fotMostrarBotones_(); } catch (e) {}
     Object.keys(QZ_APROBADORES_RESTRINGIDOS_FRONT).forEach(k => delete QZ_APROBADORES_RESTRINGIDOS_FRONT[k]); Object.assign(QZ_APROBADORES_RESTRINGIDOS_FRONT, c.aprobadores || {});
     c.usuarios.forEach(u => { if (u.ciudad) CG_CIUDAD_POR_EJECUTIVA[u.nombre] = u.ciudad; });
     CG_CLAVES_CIUDAD_ORDENADAS.length = 0; Object.keys(CG_CIUDAD_POR_EJECUTIVA).sort((a, b) => b.length - a.length).forEach(k => CG_CLAVES_CIUDAD_ORDENADAS.push(k));
@@ -1403,7 +1410,7 @@ function cfgPintarPermisos_() {
     (dis ? '' : '<select onchange="cfgPermAgregar_(' + i + ',\'' + campo + '\',this.value)" style="font-size:11.5px;background:transparent;border:1px dashed var(--accent);color:var(--accent);border-radius:6px;padding:2px 4px;font-family:inherit;cursor:pointer"><option value="">+ agregar</option>' + nombres.filter(n => n !== L[i].nombre && n !== 'JORGE' && !(arr || []).includes(n)).map(n => '<option value="' + esc(n) + '">' + esc(cfgTitulo_(n)) + '</option>').join('') + '</select>');
   let h = '<div style="font-size:12px;color:var(--muted);margin-bottom:10px;line-height:1.5"><b>Cotizador y Pipeline</b>: puede entrar a esos módulos (cada una ve lo suyo). <b>Ve su Wallet desde</b>: vacío = no lo ve; con un mes, ve solo sus comisiones desde ese mes. <b>Aprueba descuentos de</b>: puede aprobar sin tu PIN las cotizaciones con margen bajo de esas personas. <b>Actúa también como</b>: ve y gestiona lo de esa persona como si fuera suyo (cotizaciones, instalaciones, reservas, renovaciones y programación LED). Tú (Jorge) siempre tienes todo.</div>' +
     '<div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow-x:auto"><table style="width:100%;min-width:820px;border-collapse:collapse;font-size:12px">' +
-    '<thead><tr style="color:var(--muted);text-align:left">' + ['Usuario', 'Cotizador y Pipeline', 'Asistente IA', 'Corrige caras', 'Ve su Wallet desde', 'Aprueba descuentos de', 'Actúa también como'].map(t => '<th style="padding:9px 8px;font-weight:600;border-bottom:1px solid var(--border);white-space:nowrap">' + t + '</th>').join('') + '</tr></thead><tbody>';
+    '<thead><tr style="color:var(--muted);text-align:left">' + ['Usuario', 'Cotizador y Pipeline', 'Asistente IA', 'Corrige caras', 'Sube fotos', 'Ve su Wallet desde', 'Aprueba descuentos de', 'Actúa también como'].map(t => '<th style="padding:9px 8px;font-weight:600;border-bottom:1px solid var(--border);white-space:nowrap">' + t + '</th>').join('') + '</tr></thead><tbody>';
   L.forEach((u, i) => {
     if (!u.activo || !u.nombre) return;
     const esJ = u.nombre === 'JORGE', ro = !!u.soloLectura;
@@ -1412,6 +1419,7 @@ function cfgPintarPermisos_() {
       td('<div style="text-align:center">' + cfgChk_(esJ || u.cotizador, 'cfgUsrSet_(' + i + ',\'cotizador\',this.checked)', esJ || ro) + '</div>') +
       td('<div style="text-align:center">' + cfgChk_(esJ || u.ia, 'cfgUsrSet_(' + i + ',\'ia\',this.checked)', esJ) + '</div>') +
       td('<div style="text-align:center" title="Puede unir, separar y poner el sentido (flujo / contraflujo) de las caras">' + cfgChk_(esJ || (!ro && u.caras), 'cfgUsrSet_(' + i + ',\'caras\',this.checked)', esJ || ro) + '</div>') +
+      td('<div style="text-align:center" title="Puede subir y reemplazar fotos (van a Cloudinary y a la columna FOTO de la bitácora)">' + cfgChk_(esJ || (!ro && u.fotos), 'cfgUsrSet_(' + i + ',\'fotos\',this.checked)', esJ || ro) + '</div>') +
       td(esJ ? '<span style="color:var(--muted)">Todo</span>' : '<input type="month" value="' + esc(u.walletDesde || '') + '" onchange="cfgUsrSet_(' + i + ',\'walletDesde\',this.value)" title="Vacío = no ve el Wallet. Con un mes: ve solo sus datos desde ese mes." style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:4px 6px;font-size:11.5px;font-family:inherit">' + (u.walletDesde ? ' <span onclick="cfgUsrSet_(' + i + ',\'walletDesde\',\'\');cfgPintar_()" title="Quitar" style="cursor:pointer;color:var(--muted)">✕</span>' : '')) +
       td(esJ ? '<span style="color:var(--muted)">Todas</span>' : chips(i, 'apruebaA', u.apruebaA, ro)) +
       td(chips(i, 'actuaComo', u.actuaComo, ro)) + '</tr>';
@@ -1497,6 +1505,13 @@ function cfgPintarReglas_() {
       '<div style="font-size:12px;color:var(--text);margin-bottom:6px">Traer lo que ya corregiste en la Central de Costos (una sola vez; no pisa lo corregido en Nexus):</div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap"><input id="carUrlCentral" placeholder="Enlace de la hoja &quot;Zazacorp - Central de Costos&quot;" style="flex:1;min-width:240px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:8px 10px;font-size:12px;font-family:inherit">' +
       '<button onclick="carImportar_()" style="padding:8px 14px;border-radius:8px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-weight:700;cursor:pointer;font-family:inherit">Traer caras</button></div>') +
+    caja('📷 Fotos (Cloudinary)', 'Para que el botón "Actualizar fotos" pueda subir. La clave se guarda solo en el servidor de Nexus; nadie la ve después, ni aquí.',
+      '<div id="fotCldEstado" style="font-size:12px;color:var(--muted);margin-bottom:8px">Revisando conexión…</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+      '<input id="fotCldKey" inputmode="numeric" autocomplete="off" placeholder="API Key" style="width:170px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:8px 10px;font-family:inherit">' +
+      '<input id="fotCldSecret" type="password" autocomplete="new-password" placeholder="API Secret" style="flex:1;min-width:200px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:8px 10px;font-family:inherit">' +
+      '<button onclick="fotCldGuardar_()" style="padding:8px 14px;border-radius:8px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-weight:700;cursor:pointer;font-family:inherit">Conectar</button></div>' +
+      '<div style="font-size:11px;color:var(--muted);margin-top:6px">Están en Cloudinary › Settings › API Keys (el Secret se ve con el ojito).</div>' + (setTimeout(fotCldCargarEstado_, 60), '')) +
     caja('📄 Orden de contratación', 'Se aplica al contratar o renovar vallas, LED y Scrolling. Las ejecutivas siempre deben subir el PDF (salvo bonificadas y canje).',
       sw('pdfOpcionalAdmin', 'El administrador puede contratar sin subir la orden (PDF)', 'Encendido: para ti el PDF es opcional. Apagado: también a ti se te pide el PDF')) +
     caja('🤝 Convenio ALACC (canje)', 'Pantallas que entran en el canje, su tarifa mensual y cuántos canjes pueden estar al aire a la vez en cada pantalla.',
@@ -1873,6 +1888,7 @@ let state = {
   mostrarReservadasDisp: true,
   mostrarPrereservadasDisp: true,
   soloVisReducida: false, // (2026-11-13) filtro "Solo visibilidad reducida"
+  soloSinFoto: false, // (2026-12-08) filtro "Solo sin foto" (solo lo ve quien sube fotos)
   page: 1,
   perPage: 48
 };
@@ -2125,6 +2141,7 @@ function onDataLoaded() {
   if (invExcel) invExcel.style.display = t === 'inventario' ? 'block' : 'none';
   const omniBtn0 = document.getElementById('btnInvOmni');
   if (omniBtn0) omniBtn0.style.display = (t === 'inventario' && (_usuarioActual||'').toUpperCase()==='JORGE') ? 'block' : 'none';
+  fotMostrarBotones_();
   if (pptBtn)   pptBtn.style.display   = t === 'disponibles' ? 'block' : 'none';
   if (msBtn)    msBtn.style.display    = t === 'disponibles' ? 'block' : 'none';
   render();
@@ -2415,6 +2432,7 @@ function getFiltered() {
     (v.cliente_reserva||'').toLowerCase().includes(s)
   );
   if (state.soloVisReducida) d = d.filter(v => visTexto_(v));
+  if (state.soloSinFoto && state.tab === 'inventario') d = d.filter(v => !String(v.foto || '').trim());
   if (state.filterCiudad.size)    d = d.filter(v => state.filterCiudad.has(v.lugar));
   if (state.filterTipo.size)      d = d.filter(v => state.filterTipo.has(v.tipo));
   // FIX (2026-09-25): una valla RESERVADA guarda a su ejecutiva en
@@ -6712,6 +6730,7 @@ function switchTab(t) {
   if (invSel)   invSel.style.display   = (!isReadOnly() && t === 'inventario') ? 'block' : 'none';
   const omniBtn = document.getElementById('btnInvOmni');
   if (omniBtn) omniBtn.style.display = (t === 'inventario' && (_usuarioActual||'').toUpperCase()==='JORGE') ? 'block' : 'none';
+  fotMostrarBotones_();
   if (t !== 'inventario') { multiSelectInvMode = false; selectedInv.clear(); }
   if (t !== 'disponibles' && t !== 'reservadas') { multiSelectMode = false; selectedVallas.clear(); updateFloatingBtn(); }
   if (t === 'reservadas' && !multiSelectMode) { selectedVallas.clear(); }
@@ -7662,6 +7681,27 @@ async function carGuardar_() {
     showToast('❌ No se guardaron las caras: ' + e.message, 'error');
   }
 }
+// (2026-12-09) Configuración › Reglas: conectar Cloudinary sin entrar al editor de Apps Script (solo Jorge, con PIN)
+async function fotCldCargarEstado_() {
+  const el = document.getElementById('fotCldEstado'); if (!el) return;
+  try {
+    const r = await cfgPost_({ action: 'fotCldEstado' });
+    el.innerHTML = r.conectado ? '<span style="color:#22c55e">✅ Conectado</span> · nube ' + esc(r.cloud) + ' · clave ' + esc(r.key) + ' (para cambiarla, escribe la nueva abajo)' : '<span style="color:#f59e0b">⚠️ Sin conectar</span> · pega tu API Key y API Secret';
+  } catch (e) { el.textContent = 'No se pudo revisar: ' + e.message; }
+}
+async function fotCldGuardar_() {
+  const k = document.getElementById('fotCldKey'), s = document.getElementById('fotCldSecret');
+  if (!k || !s || !k.value.trim() || !s.value.trim()) { showToast('Pega la API Key y el API Secret', 'info'); return; }
+  const pin = await cfgPedirPin_('Conectar Cloudinary');
+  if (!pin) return;
+  showToast('⏳ Probando la clave con Cloudinary…', 'info');
+  try {
+    const r = await cfgPost_({ action: 'fotCldGuardar', pin: pin, key: k.value.trim(), secret: s.value.trim() });
+    k.value = ''; s.value = '';
+    showToast('✅ Cloudinary conectado (clave ' + r.key + ')', 'success');
+    fotCldCargarEstado_();
+  } catch (e) { s.value = ''; showToast('❌ ' + e.message, 'error'); }
+}
 // Configuración (solo Jorge): traer una vez lo corregido en la Central de Costos.
 async function carImportar_() {
   const url = (document.getElementById('carUrlCentral') || {}).value || '';
@@ -8201,7 +8241,7 @@ function openModal(codigo) {
   document.getElementById('modalSubtitle').textContent = v.codigo + ' · ' + esc(v.lugar) + ' · ' + v.tipo;
   // El visor tiene zoom (rueda del mouse), así que pedimos un ancho más
   // grande que una tarjeta normal para que no se vea borroso al acercar.
-  const fotoLocal = cldOptimizar(localStorage.getItem('zz_foto_' + v.codigo) || v.foto, 1400);
+  const fotoLocal = cldOptimizar(localStorage.getItem('zz_foto_' + v.codigo) || v.foto, 1200);
   const liberarBtn = (v.estado === 'CONTRATADA' || v.estado === 'RESERVADA') ? '<button class="liberar-btn" onclick="liberarValla(\'' + v.codigo + '\')">🔓 Liberar valla (Admin)</button>' : '';
   const bloqueo = isBlocked(v.codigo) || (v.bloqueo_expira ? {expira: v.bloqueo_expira, ejecutiva: v.bloqueo_ejecutiva} : null);
   const seg2Cliente = esc(v.reserva2_cliente) || '';
@@ -8219,15 +8259,18 @@ function openModal(codigo) {
   const fotoVisor = fotoLocal
     ? `<div id="fotoVisorWrap" style="position:relative;overflow:hidden;border-radius:10px;background:#111;height:320px;cursor:grab;user-select:none" onwheel="zoomFoto(event)" onmousedown="startDragFoto(event)" title="Rueda: zoom · Arrastrar: mover">
         <img id="modalFotoImg" src="${fotoLocal}" alt="foto" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) scale(1);transition:transform .1s;width:100%;height:100%;object-fit:contain;transform-origin:center center;pointer-events:none">
+        ${fotPuede_() ? `<button onclick="event.stopPropagation();abrirFotos_('${v.codigo}')" onmousedown="event.stopPropagation()" style="position:absolute;bottom:8px;left:8px;z-index:10;background:rgba(0,0,0,.65);border:1px solid rgba(245,158,11,.6);border-radius:6px;color:#fbbf24;font-size:11px;font-weight:700;padding:6px 10px;cursor:pointer">📷 Cambiar foto</button>` : ''}
         <div style="position:absolute;bottom:8px;right:8px;display:flex;gap:5px;z-index:10">
           <button onclick="event.stopPropagation();ajustarZoom(0.2)" style="background:rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.2);border-radius:5px;color:#fff;font-size:14px;width:28px;height:28px;cursor:pointer;line-height:1">+</button>
           <button onclick="event.stopPropagation();resetZoom()" style="background:rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.2);border-radius:5px;color:#fff;font-size:11px;width:28px;height:28px;cursor:pointer;line-height:1">⟳</button>
           <button onclick="event.stopPropagation();ajustarZoom(-0.2)" style="background:rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.2);border-radius:5px;color:#fff;font-size:14px;width:28px;height:28px;cursor:pointer;line-height:1">−</button>
         </div>
       </div>`
-    : `<div class="modal-photo" style="cursor:pointer" onclick="triggerFotoUpload('${v.codigo}')" title="Click para subir foto">
-        <div class="photo-placeholder"><div class="icon" style="font-size:44px">📷</div><p style="font-size:11px;margin-top:6px">Click para subir foto</p></div>
-      </div>`;
+    : (fotPuede_() ? `<div class="modal-photo" style="cursor:pointer" onclick="triggerFotoUpload('${v.codigo}')" title="Subir foto">
+        <div class="photo-placeholder"><div class="icon" style="font-size:44px">📷</div><p style="font-size:11px;margin-top:6px">Toca para subir la foto</p></div>
+      </div>` : `<div class="modal-photo">
+        <div class="photo-placeholder"><div class="icon" style="font-size:44px">📷</div><p style="font-size:11px;margin-top:6px">Sin foto</p></div>
+      </div>`);
 
   document.getElementById('modalBody').innerHTML =
     fotoVisor + visBadge_(v, true) +
@@ -11480,9 +11523,8 @@ function setFotoPos(codigo, pos) {
 }
 
 function triggerFotoUpload(codigo) {
-  _currentFotoCodigo = codigo;
-  const inp = document.getElementById('fotoFileInput');
-  if (inp) inp.click();
+  // (2026-12-08) Ya no guarda la foto solo en este navegador: sube a Cloudinary y a la bitácora
+  abrirFotos_(codigo);
 }
 
 function handleFotoUpload(event) {
@@ -11496,6 +11538,263 @@ function handleFotoUpload(event) {
   };
   reader.readAsDataURL(file);
   event.target.value = '';
+}
+
+// ══════════════════════════════════════════════════════════════
+// (2026-12-08) FOTOS — subir y reemplazar desde Nexus (Cloudinary + BITÁCORA)
+// Antes: la foto de la ficha quedaba solo en el navegador (localStorage) y las
+// fotos "de verdad" se subían con una página aparte + HojaTemp + BUSCARV.
+// Ahora: se achica en el navegador (máx. 2000 px), sube directo a Cloudinary con
+// una firma del Code (la clave secreta no está aquí) y la URL va sola a la columna
+// FOTO. Queda historial en la hoja "Fotos_Historial". Esta pantalla se arma solo
+// al abrirla, así que no pesa al entrar a Nexus.
+// ══════════════════════════════════════════════════════════════
+var FOT_USR = null, _fot = null;
+function fotPuede_() {
+  const u = String(_usuarioActual || '').trim().toUpperCase();
+  if (!u) return false;
+  try { if (typeof isReadOnly === 'function' && isReadOnly()) return false; } catch (e) {}
+  return u === 'JORGE' || (FOT_USR || ['JORGE']).indexOf(u) >= 0;
+}
+function fotNorm_(c) { return String(c || '').trim().toUpperCase().replace(/[\s_]+/g, '-'); }
+function fotIdx_() {
+  const m = {};
+  (DATA || []).forEach(v => { if (v && v.codigo) { const k = fotNorm_(v.codigo); if (!m[k]) m[k] = v; } });
+  return m;
+}
+// Código a partir del nombre del archivo: exacto, o el código más largo que aparezca dentro del nombre
+function fotCodigoDeArchivo_(nombre, idx) {
+  const base = fotNorm_(String(nombre || '').replace(/\.[^.]+$/, ''));
+  if (idx[base]) return idx[base].codigo;
+  let mejor = '';
+  Object.keys(idx).forEach(k => {
+    if (k.length <= mejor.length) return;
+    const i = base.indexOf(k);
+    if (i < 0) return;
+    const sig = base.charAt(i + k.length), ant = i > 0 ? base.charAt(i - 1) : '';
+    if (/[A-Z0-9]/.test(sig) || /[A-Z0-9]/.test(ant)) return;
+    mejor = k;
+  });
+  return mejor ? idx[mejor].codigo : '';
+}
+async function fotAchicar_(file) {
+  const MAX = 2400;
+  let img = null;
+  try { img = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { return file; }
+  const f = Math.min(1, MAX / Math.max(img.width, img.height));
+  if (f === 1 && file.size <= 900 * 1024 && /jpe?g/i.test(file.type)) return file;
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width * f); c.height = Math.round(img.height * f);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  const b = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
+  return b && b.size < file.size ? b : (f < 1 && b ? b : file);
+}
+function fotKB_(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB'; }
+
+function abrirFotos_(codigo) {
+  if (!fotPuede_()) { showToast('Para subir fotos necesitas el permiso "Sube fotos". Pídeselo a Jorge.', 'info'); return; }
+  _fot = { items: [], subiendo: false, codigo: codigo || '' };
+  let ov = document.getElementById('fotOverlay');
+  if (!ov) {
+    ov = document.createElement('div');
+    ov.id = 'fotOverlay';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:1250;display:flex;align-items:center;justify-content:center;padding:16px';
+    ov.addEventListener('click', e => { if (e.target === ov) cerrarFotos_(); });
+    document.body.appendChild(ov);
+  }
+  ov.style.display = 'flex';
+  ov.innerHTML = '<div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;width:min(760px,100%);max-height:92vh;display:flex;flex-direction:column;font-family:\'Space Grotesk\',sans-serif">' +
+    '<div style="display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--border)">' +
+      '<div style="font-size:16px;font-weight:700;color:var(--text)">📷 ' + (codigo ? 'Cambiar foto · ' + esc(codigo) : 'Actualizar fotos') + '</div>' +
+      '<div style="font-size:11.5px;color:var(--muted);margin-left:auto">Se guardan en Cloudinary y en la columna FOTO de la bitácora</div>' +
+      '<button onclick="cerrarFotos_()" style="background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer">✕</button></div>' +
+    '<div style="padding:14px 18px;overflow:auto;flex:1">' +
+      '<label id="fotDrop" style="display:block;border:1.5px dashed var(--border);border-radius:10px;padding:18px;text-align:center;color:var(--muted);font-size:12.5px;cursor:pointer;line-height:1.6">' +
+        '<input type="file" id="fotInput" accept="image/*" ' + (codigo ? '' : 'multiple') + ' style="display:none" onchange="fotAgregar_(this.files);this.value=\'\'">' +
+        '<div style="font-size:26px">⬆️</div>' + (codigo ? 'Toca para elegir la foto nueva de <b style="color:var(--accent)">' + esc(codigo) + '</b>' : 'Arrastra aquí las fotos o toca para elegirlas<br><span style="font-size:11px">El nombre del archivo debe tener el código, ej. FGYQ-A-058.jpg · se achican solas antes de subir</span>') +
+      '</label>' +
+      '<div id="fotLista" style="margin-top:12px"></div>' +
+      (codigo ? '' : '<datalist id="fotCodigos">' + Object.values(fotIdx_()).map(v => '<option value="' + esc(v.codigo) + '">').join('') + '</datalist>') +
+      (codigo ? '<div id="fotHist" style="margin-top:12px"></div>' : '') +
+    '</div>' +
+    '<div style="display:flex;align-items:center;gap:10px;padding:12px 18px;border-top:1px solid var(--border)">' +
+      '<span id="fotResumen" style="font-size:12px;color:var(--muted)">Sin fotos todavía</span>' +
+      '<button onclick="cerrarFotos_()" style="margin-left:auto;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:12px;font-weight:600;padding:8px 14px;cursor:pointer;font-family:inherit">Cerrar</button>' +
+      '<button id="fotBtnSubir" onclick="fotSubir_()" style="background:var(--accent);border:none;border-radius:8px;color:#0a0c10;font-size:12px;font-weight:700;padding:8px 16px;cursor:pointer;font-family:inherit">Subir</button>' +
+    '</div></div>';
+  const d = document.getElementById('fotDrop');
+  d.addEventListener('dragover', e => { e.preventDefault(); d.style.borderColor = 'var(--accent)'; });
+  d.addEventListener('dragleave', () => { d.style.borderColor = 'var(--border)'; });
+  d.addEventListener('drop', e => { e.preventDefault(); d.style.borderColor = 'var(--border)'; fotAgregar_(e.dataTransfer.files); });
+  fotPintar_();
+  if (codigo) fotCargarHistorial_(codigo);
+}
+function cerrarFotos_() {
+  if (_fot && _fot.subiendo) { showToast('Espera a que termine de subir', 'info'); return; }
+  if (_fot) _fot.items.forEach(it => { try { URL.revokeObjectURL(it.prev); } catch (e) {} });
+  _fot = null;
+  const ov = document.getElementById('fotOverlay');
+  if (ov) { ov.style.display = 'none'; ov.innerHTML = ''; }
+}
+function fotAgregar_(files) {
+  if (!_fot || _fot.subiendo) return;
+  const idx = fotIdx_();
+  const lista = Array.from(files || []).filter(f => /^image\//.test(f.type) || /\.(heic|heif)$/i.test(f.name));
+  if (_fot.codigo) _fot.items = [];
+  lista.slice(0, _fot.codigo ? 1 : 60).forEach(f => {
+    _fot.items.push({ file: f, nombre: f.name, prev: URL.createObjectURL(f), codigo: _fot.codigo || fotCodigoDeArchivo_(f.name, idx), estado: 'lista', msg: '' });
+  });
+  if (!_fot.codigo && _fot.items.length > 60) { _fot.items = _fot.items.slice(0, 60); showToast('Máximo 60 fotos por tanda', 'info'); }
+  fotPintar_();
+}
+function fotQuitar_(i) { if (!_fot || _fot.subiendo) return; const it = _fot.items.splice(i, 1)[0]; try { URL.revokeObjectURL(it.prev); } catch (e) {} fotPintar_(); }
+function fotElegirCodigo_(i, val) {
+  if (!_fot) return;
+  const v = fotIdx_()[fotNorm_(val)];
+  _fot.items[i].codigo = v ? v.codigo : '';
+  if (!v && val) showToast('"' + val + '" no está en el inventario', 'error');
+  fotPintar_();
+}
+function fotPintar_() {
+  const box = document.getElementById('fotLista');
+  if (!box || !_fot) return;
+  const idx = fotIdx_();
+  const repetidos = {};
+  _fot.items.forEach(it => { if (it.codigo) repetidos[it.codigo] = (repetidos[it.codigo] || 0) + 1; });
+  const caja = 'width:84px;height:56px;border-radius:7px;object-fit:cover;background:var(--surface2);flex-shrink:0';
+  box.innerHTML = _fot.items.map((it, i) => {
+    const v = it.codigo ? idx[fotNorm_(it.codigo)] : null;
+    const act = v ? cldOptimizar(v.foto, 200) : '';
+    let est;
+    if (it.estado === 'ok') est = '<span style="color:#22c55e">✓ Guardada</span>';
+    else if (it.estado === 'subiendo') est = '<span style="color:var(--accent)">⏳ ' + esc(it.msg || 'Subiendo…') + '</span>';
+    else if (it.estado === 'error') est = '<span style="color:#ef4444">✗ ' + esc(it.msg) + '</span>';
+    else if (!v) est = '<span style="color:#ef4444">Código no encontrado</span>';
+    else if (repetidos[it.codigo] > 1) est = '<span style="color:#f59e0b">Repetido: queda solo la última</span>';
+    else est = '<span style="color:#22c55e">Lista · ' + (v.foto ? 'reemplaza la actual' : 'foto nueva') + '</span>';
+    const codHTML = (!v && it.estado !== 'ok' && !_fot.codigo)
+      ? '<input list="fotCodigos" placeholder="Escribe el código" onchange="fotElegirCodigo_(' + i + ',this.value)" style="width:130px;background:var(--surface2);border:1px solid #ef4444;border-radius:6px;color:var(--text);padding:4px 6px;font-size:11.5px;font-family:\'DM Mono\',monospace">'
+      : '<span style="font-family:\'DM Mono\',monospace;font-size:12px;color:var(--accent)">' + esc(it.codigo) + '</span>';
+    return '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)">' +
+      '<div style="width:150px;flex-shrink:0">' + codHTML + '<div style="font-size:10.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(it.nombre) + '">' + esc(it.nombre) + ' · ' + fotKB_(it.file.size) + '</div></div>' +
+      (act ? '<img src="' + esc(act) + '" alt="Actual" title="Foto actual" style="' + caja + '">' : '<div style="' + caja + ';display:flex;align-items:center;justify-content:center;font-size:10.5px;color:var(--muted);border:1px dashed var(--border)">sin foto</div>') +
+      '<span style="color:var(--muted)">→</span>' +
+      '<img src="' + it.prev + '" alt="Nueva" title="Foto nueva" style="' + caja + ';outline:2px solid rgba(245,158,11,.5)">' +
+      '<div style="flex:1;font-size:12px">' + est + '</div>' +
+      (it.estado === 'ok' || _fot.subiendo ? '' : '<button onclick="fotQuitar_(' + i + ')" title="Quitar" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:14px">✕</button>') +
+      '</div>';
+  }).join('');
+  const listas = fotListas_().length, malas = _fot.items.filter(it => it.estado !== 'ok' && !idx[fotNorm_(it.codigo)]).length, ok = _fot.items.filter(it => it.estado === 'ok').length;
+  const r = document.getElementById('fotResumen');
+  if (r) r.textContent = !_fot.items.length ? 'Sin fotos todavía' : [listas ? listas + ' lista' + (listas === 1 ? '' : 's') : '', malas ? malas + ' por revisar' : '', ok ? ok + ' guardada' + (ok === 1 ? '' : 's') : ''].filter(Boolean).join(' · ');
+  const b = document.getElementById('fotBtnSubir');
+  if (b) { b.textContent = _fot.subiendo ? 'Subiendo…' : 'Subir ' + (listas || '') + (listas === 1 ? ' foto' : listas ? ' fotos' : ''); b.style.opacity = listas && !_fot.subiendo ? '1' : '.5'; }
+}
+// Las que se van a subir: con código válido, sin subir; si un código está repetido, solo la última
+function fotListas_() {
+  if (!_fot) return [];
+  const idx = fotIdx_(), ult = {};
+  _fot.items.forEach((it, i) => { if (it.estado !== 'ok' && idx[fotNorm_(it.codigo)]) ult[idx[fotNorm_(it.codigo)].codigo] = i; });
+  return Object.values(ult).map(i => _fot.items[i]);
+}
+async function fotSubir_() {
+  if (!_fot || _fot.subiendo) return;
+  const items = fotListas_();
+  if (!items.length) { showToast(_fot.items.length ? 'Revisa los códigos en rojo' : 'Primero elige las fotos', 'info'); return; }
+  _fot.subiendo = true;
+  items.forEach(it => { it.estado = 'subiendo'; it.msg = 'Preparando…'; });
+  fotPintar_();
+  let firma;
+  try {
+    firma = await cfgPost_({ action: 'fotoFirmar', codigos: items.map(it => it.codigo) });
+  } catch (e) {
+    items.forEach(it => { it.estado = 'error'; it.msg = e.message; });
+    _fot.subiendo = false; fotPintar_(); showToast('❌ ' + e.message, 'error'); return;
+  }
+  const subidas = [];
+  const cola = items.slice();
+  const trabajar = async () => {
+    while (cola.length) {
+      const it = cola.shift();
+      const f = firma.firmas[String(it.codigo).toUpperCase()];
+      if (!f) { it.estado = 'error'; it.msg = 'No está en la bitácora'; fotPintar_(); continue; }
+      try {
+        it.msg = 'Achicando…'; fotPintar_();
+        const blob = await fotAchicar_(it.file);
+        it.msg = 'Subiendo ' + fotKB_(blob.size) + '…'; fotPintar_();
+        const fd = new FormData();
+        fd.append('file', blob, fotNorm_(it.codigo) + '.jpg');
+        fd.append('api_key', firma.api_key);
+        fd.append('timestamp', f.timestamp);
+        fd.append('signature', f.signature);
+        fd.append('public_id', f.public_id);
+        fd.append('asset_folder', f.asset_folder);
+        const r = await fetch('https://api.cloudinary.com/v1_1/' + firma.cloud + '/image/upload', { method: 'POST', body: fd });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.secure_url) throw new Error((j.error && j.error.message) || ('Cloudinary respondió ' + r.status));
+        it.url = j.secure_url; it.msg = 'Guardando…';
+        subidas.push(it);
+      } catch (e) { it.estado = 'error'; it.msg = e.message || 'No se pudo subir'; }
+      fotPintar_();
+    }
+  };
+  await Promise.all([trabajar(), trabajar(), trabajar()]);
+  if (subidas.length) {
+    try {
+      const r = await cfgPost_({ action: 'fotosGuardar', items: subidas.map(it => ({ codigo: it.codigo, url: it.url })) });
+      const idx = fotIdx_();
+      (r.guardadas || []).forEach(g => {
+        const v = idx[fotNorm_(g.codigo)];
+        if (v) { v.foto = g.url; try { localStorage.removeItem('zz_foto_' + v.codigo); } catch (e) {} }
+      });
+      const ok = {}; (r.guardadas || []).forEach(g => { ok[fotNorm_(g.codigo)] = true; });
+      subidas.forEach(it => { if (ok[fotNorm_(it.codigo)]) { it.estado = 'ok'; it.msg = ''; } else { it.estado = 'error'; it.msg = 'No se guardó en la bitácora'; } });
+    } catch (e) {
+      subidas.forEach(it => { it.estado = 'error'; it.msg = 'Subió, pero no se guardó en la bitácora: ' + e.message; });
+    }
+  }
+  _fot.subiendo = false;
+  fotPintar_();
+  const n = items.filter(it => it.estado === 'ok').length, m = items.length - n;
+  showToast(n ? '✅ ' + n + (n === 1 ? ' foto guardada' : ' fotos guardadas') + (m ? ' · ' + m + ' con error' : '') : '❌ No se guardó ninguna foto', n ? 'success' : 'error');
+  try { render(); } catch (e) {}
+  if (_fot && _fot.codigo && n) { const c = _fot.codigo; fotCargarHistorial_(c); try { if (document.getElementById('modalTitle')) openModal(c); } catch (e) {} }
+}
+async function fotCargarHistorial_(codigo) {
+  const box = document.getElementById('fotHist');
+  if (!box) return;
+  box.innerHTML = '<div style="font-size:11.5px;color:var(--muted)">Cargando cambios anteriores…</div>';
+  try {
+    const r = await cfgPost_({ action: 'fotoHistorial', codigo: codigo });
+    const L = r.cambios || [];
+    if (!document.getElementById('fotHist')) return;
+    box.innerHTML = !L.length ? '<div style="font-size:11.5px;color:var(--muted)">Esta foto no se ha cambiado desde Nexus.</div>' :
+      '<div style="font-size:12px;font-weight:600;color:var(--text);margin-bottom:6px">Cambios anteriores</div>' + L.map((c, i) =>
+        '<div style="display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--border);font-size:11.5px;color:var(--muted)">' +
+        (c.antes ? '<img src="' + esc(cldOptimizar(c.antes, 160)) + '" style="width:64px;height:42px;object-fit:cover;border-radius:6px">' : '<div style="width:64px;height:42px;border-radius:6px;border:1px dashed var(--border);display:flex;align-items:center;justify-content:center;font-size:10px">sin foto</div>') +
+        '<div style="flex:1">' + esc(c.fecha) + ' · ' + esc(c.usuario) + '<br>foto anterior a ese cambio</div>' +
+        (c.antes && /res\.cloudinary\.com/.test(c.antes) ? '<button onclick="fotVolver_(\'' + esc(codigo) + '\',' + i + ')" style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:11px;padding:5px 9px;cursor:pointer;font-family:inherit">Volver a esta</button>' : '') +
+        '</div>').join('');
+    _fot && (_fot.hist = L);
+  } catch (e) { box.innerHTML = '<div style="font-size:11.5px;color:#ef4444">' + esc(e.message) + '</div>'; }
+}
+async function fotVolver_(codigo, i) {
+  const c = _fot && _fot.hist && _fot.hist[i];
+  if (!c || !c.antes) return;
+  if (!confirm('¿Volver a la foto anterior de ' + codigo + '?')) return;
+  try {
+    const r = await cfgPost_({ action: 'fotosGuardar', items: [{ codigo: codigo, url: c.antes }] });
+    const v = fotIdx_()[fotNorm_(codigo)];
+    if (v && r.guardadas && r.guardadas.length) { v.foto = c.antes; try { localStorage.removeItem('zz_foto_' + v.codigo); } catch (e) {} }
+    showToast('✅ Foto anterior restaurada', 'success');
+    try { render(); openModal(codigo); } catch (e) {}
+    fotCargarHistorial_(codigo);
+  } catch (e) { showToast('❌ ' + e.message, 'error'); }
+}
+function fotMostrarBotones_() {
+  const inv = state.tab === 'inventario', p = fotPuede_();
+  const b = document.getElementById('btnInvFotos'); if (b) b.style.display = inv && p ? 'block' : 'none';
+  const s = document.getElementById('chkSinFotoWrap'); if (s) s.style.display = inv && p ? 'flex' : 'none';
 }
 
 // ── TOAST ────────────────────────────────────────────────────
