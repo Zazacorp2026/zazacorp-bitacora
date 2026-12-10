@@ -6339,31 +6339,65 @@ function cgSincronizarFiltrosUI() {
 function cgPintarEquipos() {
   const card = document.getElementById('cgEquiposCard'), body = document.getElementById('cgEquiposBody');
   if (!card || !body) return;
-  const equipos = {};
-  cgGetFilteredData().forEach(d => {
+  // 1) Qué equipos existen y quiénes los forman: se mira TODA la data (no solo lo filtrado),
+  //    así un filtro de 2025 igual sabe que Shayra y Saskya son del equipo de Verónica.
+  const miembrosDe = {}; // ejecutiva líder -> { NOMBRE_NORMALIZADO: 'Nombre Visible' }
+  (cgDataCache || []).forEach(d => {
     const vendio = String(d['Vendió'] || '').trim();
     if (!vendio) return;
     const ej = d['Ejecutiva'] || 'Sin asignar';
-    const e = equipos[ej] || (equipos[ej] = { total: 0, distinto: false, por: {} });
-    const quien = cgTitleCase_(vendio), neto = Number(d['Neto (Stotal)']) || 0;
-    e.total += neto;
-    e.por[quien] = (e.por[quien] || 0) + neto;
-    if (cgNormalizarNombre_(quien) !== cgNormalizarNombre_(ej)) e.distinto = true;
+    if (cgNormalizarNombre_(vendio) === cgNormalizarNombre_(ej)) return;
+    (miembrosDe[ej] = miembrosDe[ej] || {})[cgNormalizarNombre_(vendio)] = cgTitleCase_(vendio);
   });
-  const lista = Object.entries(equipos).filter(([, e]) => e.distinto).sort((a, b) => b[1].total - a[1].total);
+  const lideres = Object.keys(miembrosDe);
+  if (!lideres.length) { card.style.display = 'none'; body.innerHTML = ''; return; }
+  const liderDeMiembro = {};
+  lideres.forEach(l => Object.keys(miembrosDe[l]).forEach(m => { liderDeMiembro[m] = l; }));
+  const filtroEj = new Set(cgState.ejecutivas || []);
+  const equipos = {};
+  const sumar = (lider, quien, tipo, neto) => {
+    const e = equipos[lider] || (equipos[lider] = { total: 0, por: {} });
+    const q = e.por[quien] || (e.por[quien] = { equipo: 0, propio: 0 });
+    q[tipo] += neto; e.total += neto;
+  };
+  // 2) Lo vendido dentro del equipo (desde nov-2026 sale a nombre de la líder, con "Vendió")
+  cgGetFilteredData().forEach(d => {
+    const vendio = String(d['Vendió'] || '').trim();
+    const ej = d['Ejecutiva'] || 'Sin asignar';
+    if (!vendio || !miembrosDe[ej]) return;
+    sumar(ej, cgTitleCase_(vendio), 'equipo', Number(d['Neto (Stotal)']) || 0);
+  });
+  // 3) Lo que cada integrante vendió a su propio nombre (2025 y 2026 antes de nov) — respeta año/meses/tipo/cliente/marca
+  cgGetBaseFilteredData().forEach(d => {
+    const ej = d['Ejecutiva'] || '';
+    const lider = liderDeMiembro[cgNormalizarNombre_(ej)];
+    if (!lider) return;
+    if (filtroEj.size && !filtroEj.has(lider) && !filtroEj.has(ej)) return;
+    sumar(lider, miembrosDe[lider][cgNormalizarNombre_(ej)], 'propio', Number(d['Neto (Stotal)']) || 0);
+  });
+  const lista = Object.entries(equipos).filter(([, e]) => Object.keys(e.por).length).sort((a, b) => b[1].total - a[1].total);
   if (!lista.length) { card.style.display = 'none'; body.innerHTML = ''; return; }
   card.style.display = '';
   body.innerHTML = lista.map(([ej, e]) => {
-    const max = Math.max(1, ...Object.values(e.por).map(Math.abs));
-    const filas = Object.entries(e.por).sort((a, b) => b[1] - a[1]).map(([q, v]) =>
-      '<div style="display:grid;grid-template-columns:minmax(120px,200px) 1fr 110px 48px;gap:10px;align-items:center;padding:5px 0 5px 18px;font-size:12.5px">' +
-        '<span>' + esc(q) + '</span>' +
-        '<div style="height:8px;border-radius:4px;background:var(--surface2)"><div style="height:100%;border-radius:4px;background:#8b5cf6;width:' + Math.max(0, Math.round(v / max * 100)) + '%"></div></div>' +
-        '<span style="text-align:right;font-family:\'DM Mono\',monospace">' + cgFmtMoney(v) + '</span>' +
-        '<span style="text-align:right;color:var(--muted);font-size:11.5px">' + (e.total ? Math.round(v / e.total * 100) : 0) + '%</span></div>').join('');
+    const tot = q => q.equipo + q.propio;
+    const max = Math.max(1, ...Object.values(e.por).map(q => Math.abs(tot(q))));
+    const filas = Object.entries(e.por).sort((a, b) => tot(b[1]) - tot(a[1])).map(([q, v]) => {
+      const t = tot(v);
+      const det = (v.propio && v.equipo) ? '<div style="font-size:10.5px;color:var(--muted);margin-top:1px">en el equipo ' + cgFmtMoney(v.equipo) + ' · a su nombre ' + cgFmtMoney(v.propio) + '</div>'
+        : (v.propio ? '<div style="font-size:10.5px;color:var(--muted);margin-top:1px">a su nombre</div>' : '');
+      const pe = t ? Math.max(0, Math.round(v.equipo / max * 100)) : 0, pp = t ? Math.max(0, Math.round(v.propio / max * 100)) : 0;
+      return '<div style="display:grid;grid-template-columns:minmax(120px,200px) 1fr 110px 48px;gap:10px;align-items:center;padding:5px 0 5px 18px;font-size:12.5px">' +
+        '<span>' + esc(q) + det + '</span>' +
+        '<div style="height:8px;border-radius:4px;background:var(--surface2);display:flex;overflow:hidden">' +
+          '<div title="En el equipo" style="height:100%;background:#8b5cf6;width:' + pe + '%"></div>' +
+          '<div title="A su nombre" style="height:100%;background:#c4b5fd;width:' + pp + '%"></div></div>' +
+        '<span style="text-align:right;font-family:\'DM Mono\',monospace">' + cgFmtMoney(t) + '</span>' +
+        '<span style="text-align:right;color:var(--muted);font-size:11.5px">' + (e.total ? Math.round(t / e.total * 100) : 0) + '%</span></div>';
+    }).join('');
     return '<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:10px">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:4px"><b style="font-size:14px">' + esc(ej) + ' <span style="font-size:11px;font-weight:700;color:#a78bfa;background:rgba(139,92,246,.15);padding:2px 8px;border-radius:5px;margin-left:4px">equipo</span></b>' +
-      '<span style="font-family:\'DM Mono\',monospace;font-weight:800;color:var(--accent)">' + cgFmtMoney(e.total) + '</span></div>' + filas + '</div>';
+      '<span style="font-family:\'DM Mono\',monospace;font-weight:800;color:var(--accent)">' + cgFmtMoney(e.total) + '</span></div>' + filas +
+      '<div style="display:flex;gap:14px;padding:6px 0 0 18px;font-size:10.5px;color:var(--muted)"><span><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:#8b5cf6;margin-right:4px"></span>En el equipo (desde nov-2026)</span><span><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:#c4b5fd;margin-right:4px"></span>A su nombre (2025 y 2026 antes de nov)</span></div></div>';
   }).join('');
 }
 
@@ -6645,7 +6679,7 @@ async function renderComercialGeneral(container) {
       '<div class="cg-chart-card"><h4>Ranking de ejecutivas · Bruto y Neto <small>(la barra es el Neto · clic en una barra para comparar)</small></h4><div class="cg-chart-wrap"><canvas id="cgChartEjecutivas"></canvas></div></div>' +
       '<div class="cg-chart-card"><h4>Tendencia mensual del Neto</h4><div class="cg-chart-wrap"><canvas id="cgChartTendencia"></canvas></div></div>' +
     '</div>' +
-    '<div class="cg-chart-card" id="cgEquiposCard" style="margin-bottom:16px;display:none"><h4>👥 Equipos · quién vendió <small>(desde nov-2026 lo de Shayra y Saskya sale como Verónica Terán; aquí se ve cuánto vendió cada una · respeta los filtros)</small></h4><div id="cgEquiposBody"></div></div>' +
+    '<div class="cg-chart-card" id="cgEquiposCard" style="margin-bottom:16px;display:none"><h4>👥 Equipos · quién vendió <small>(cuánto vendió cada una: lo de antes a su nombre + lo de desde nov-2026, que sale como Verónica Terán · respeta los filtros de arriba)</small></h4><div id="cgEquiposBody"></div></div>' +
     '<div class="cg-charts-grid">' +
       '<div class="cg-chart-card"><h4>Ventas por ciudad · Neto <small>(según la ejecutiva que vendió)</small></h4><div class="cg-chart-wrap"><canvas id="cgChartCiudad"></canvas></div></div>' +
       '<div class="cg-chart-card"><h4>Detalle por ciudad</h4><div class="cg-table-wrap"><table class="cg-table compact"><thead><tr><th>Ciudad</th><th style="text-align:right">Facturas</th><th style="text-align:right">Bruto</th><th style="text-align:right">Neto</th><th style="text-align:right">% del total</th></tr></thead><tbody id="cgTablaCiudadBody"></tbody></table></div></div>' +
