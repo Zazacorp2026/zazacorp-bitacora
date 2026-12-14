@@ -5028,6 +5028,7 @@ function qzPintarComisionesPanel() {
           ? 'Editando el % de <b>' + qzComEjecutivaSel + '</b> — solo afecta su propia comisión. Sin personalizar, usa el global.'
           : 'Editando el % global — aplica a toda ejecutiva sin un porcentaje personalizado.') +
         ' Se pide tu PIN de admin para confirmar cualquier cambio.' + (conProd ? ' Después toca <b>Recalcular</b> en cada mes que quieras actualizar.' : '') + '</div>' +
+      (conProd && qzWalletData.alquilerFijo && qzWalletData.alquilerFijo[qzComEjecutivaSel] != null ? '<div style="margin-top:10px;background:rgba(245,158,11,.1);border:1px solid var(--accent);border-radius:8px;padding:9px 11px;font-size:12px;color:var(--text)">En este mes sus alquileres van al <b>' + (Math.round(qzWalletData.alquilerFijo[qzComEjecutivaSel] * 1000) / 10) + '% fijo</b>, por acuerdo. Recurrente, Pasivo y Nuevo no se usan en este mes; Producción sí.</div>' : '') +
       (conProd ? qzAnualesHTML_() : '') +
     '</div>';
 }
