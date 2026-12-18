@@ -632,7 +632,7 @@
   <div class="tab" id="tabPipeline" onclick="switchTab('pipeline')">📈 Pipeline</div>
   <div class="tab" id="tabComercialGeneral" onclick="switchTab('comercialgeneral')">💼 Comercial General</div>
   <div class="tab" id="tabWallet" onclick="switchTab('wallet')">💰 Wallet</div>
-  <div class="tab" id="tabConfig" onclick="switchTab('config')" style="display:none">⚙️ Configuración</div>
+  <div class="tab" id="tabConfig" onclick="switchTab('config')" style="display:none">⚙️ Configuración/Otros</div>
 </div>
 
 <div class="toolbar" id="mainToolbar">
@@ -1063,8 +1063,9 @@ function cfgPintar_() {
   const prox = txt => '<span title="Próxima entrega" style="font-size:12.5px;padding:7px 13px;color:var(--muted);opacity:.45">' + txt + '</span>';
   let h = '<div style="max-width:1100px;margin:0 auto;padding:16px 18px 80px;text-align:left;box-sizing:border-box">' +
     '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:14px">' +
-      '<div style="flex:1;min-width:200px"><div style="font-size:18px;font-weight:800;color:var(--text)">⚙️ Configuración</div><div style="font-size:12px;color:var(--muted)">Solo tú ves esta pestaña · cada cambio pide tu PIN y queda en el historial</div></div>' +
+      '<div style="flex:1;min-width:200px"><div style="font-size:18px;font-weight:800;color:var(--text)">⚙️ Configuración / Otros</div><div style="font-size:12px;color:var(--muted)">Solo tú ves esta pestaña · cada cambio pide tu PIN y queda en el historial</div></div>' +
       subBtn('correos', 'Correos', '✉️') + subBtn('seguridad', 'Seguridad', '🔒') + subBtn('usuarios', 'Usuarios', '👤') + subBtn('permisos', 'Permisos', '🔑') + subBtn('reglas', 'Reglas', '📏') + subBtn('agencias', 'Agencias', '🏢') + subBtn('historial', 'Historial', '🕘') +
+      '<span style="width:1px;height:22px;background:var(--border);margin:0 4px"></span>' + subBtn('prepagos', 'Prepagos', '💳') + subBtn('reservas', 'Reservas', '📒') +
     '</div>';
   if (!d.tienePin) {
     h += '<div style="background:rgba(245,158,11,.1);border:1px solid var(--accent);border-radius:12px;padding:16px;margin-bottom:16px">' +
@@ -1078,6 +1079,8 @@ function cfgPintar_() {
   else if (p.sub === 'permisos') h += cfgPintarPermisos_();
   else if (p.sub === 'reglas') h += cfgPintarReglas_();
   else if (p.sub === 'agencias') h += cfgPintarAgencias_();
+  else if (p.sub === 'prepagos') h += ppPintar_();
+  else if (p.sub === 'reservas') h += hrPintar_();
   else h += cfgPintarHistorial_();
   h += '</div>';
   const esUsr = p.sub === 'usuarios' || p.sub === 'permisos', esReg = p.sub === 'reglas', esAg = p.sub === 'agencias';
@@ -1089,6 +1092,7 @@ function cfgPintar_() {
       '<button onclick="' + (esAg ? 'cfgGuardarAgencias_()' : esReg ? 'cfgGuardarReglas_()' : esUsr ? 'cfgGuardarUsuarios_()' : 'cfgGuardarCorreos_()') + '" style="padding:9px 18px;border-radius:8px;border:none;background:var(--accent);color:#000;font-weight:800;cursor:pointer;font-family:inherit">Guardar cambios</button></div>';
   }
   board.innerHTML = h;
+  if (p.sub === 'prepagos' && _pp.vista === 'form') ppFormRitmo_();
 }
 function cfgFormPin_(cambiar) {
   const inp = (id, ph) => '<input id="' + id + '" type="password" inputmode="numeric" maxlength="10" placeholder="' + ph + '" style="width:150px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:9px 10px;font-size:14px;letter-spacing:2px;font-family:inherit">';
@@ -1291,6 +1295,493 @@ async function cfgDeshacer_(fila) {
   try { await cfgPost_({ action: 'cfgDeshacer', pin: pin, fila: fila }); showToast('✅ Cambio deshecho', 'success'); if (_cfg) { _cfg.usr = null; _cfg.reg = null; _cfg.ag = null; } nxCargarCfgPublica_(); renderConfig(document.getElementById('mainContent')); }
   catch (e) { showToast('❌ ' + e.message, 'error'); }
 }
+
+// ══════════════════════════════════════════════════════════════
+//  (2026-12-18) PREPAGOS — dentro de Configuración/Otros (solo Jorge)
+//  El servidor guarda y valida todo (hojas Prepagos y Prepagos_Consumos).
+//  Aquí: panel, ficha, crear/editar, asignar a mano, devolver al saldo, Excel.
+//  Devengado = valor de cada consumo × parte de sus días que ya pasó.
+// ══════════════════════════════════════════════════════════════
+let _pp = { data: null, cargando: false, err: '', vista: 'panel', sel: null, fEstado: 'VIGENTES', fEjec: '', manual: false, pdfB64: null, pdfNombre: '' };
+const PP_COLORES = { green: ['rgba(16,185,129,.15)', '#10b981'], yellow: ['rgba(245,158,11,.15)', '#f59e0b'], red: ['rgba(239,68,68,.15)', '#ef4444'], blue: ['rgba(59,130,246,.15)', '#60a5fa'], gray: ['rgba(107,114,128,.18)', '#9ca3af'] };
+const PP_MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+function ppPill_(txt, c) { const k = PP_COLORES[c] || PP_COLORES.gray; return '<span style="display:inline-block;padding:3px 9px;border-radius:20px;font-size:11px;font-weight:700;white-space:nowrap;background:' + k[0] + ';color:' + k[1] + '">' + esc(txt) + '</span>'; }
+function ppHoyStr_() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function ppDiaN_(s) { return s ? Math.round(new Date(String(s).slice(0, 10) + 'T12:00:00Z').getTime() / 86400000) : NaN; }
+function ppFechaCorta_(s) { if (!s) return '—'; const p = String(s).slice(0, 10).split('-'); return p.length === 3 ? (+p[2]) + '-' + PP_MESES[(+p[1]) - 1] + '-' + p[0].slice(2) : s; }
+function ppFrac_(c, hoyN) { const a = ppDiaN_(c.inicio), b = ppDiaN_(c.fin); if (!(b >= a)) return 0; if (hoyN < a) return 0; if (hoyN >= b) return 1; return (hoyN - a + 1) / (b - a + 1); }
+function ppCalc_(p, consumos, hoy) {
+  const act = consumos.filter(c => c.prepago === p.id && c.estado === 'ACTIVO');
+  const hoyN = ppDiaN_(hoy), dN = ppDiaN_(p.desde), hN = ppDiaN_(p.hasta);
+  const comp = act.reduce((a, c) => a + c.valor, 0);
+  const dev = act.reduce((a, c) => a + c.valor * ppFrac_(c, hoyN), 0);
+  const saldo = p.monto - comp;
+  const tiempo = hoyN < dN ? 0 : hoyN > hN ? 1 : (hoyN - dN + 1) / (hN - dN + 1);
+  const compPct = p.monto > 0 ? comp / p.monto : 0, devPct = p.monto > 0 ? dev / p.monto : 0;
+  const diasRest = hN - hoyN;
+  let est;
+  if (p.estado === 'ANULADO') est = { t: 'Anulado', c: 'gray', k: 'CERRADO' };
+  else if (hoyN > hN) est = saldo > 0.5 ? { t: 'Venció con saldo', c: 'red', k: 'CERRADO' } : { t: 'Cerrado', c: 'gray', k: 'CERRADO' };
+  else if (saldo <= 0.5) est = { t: '● Asignado total', c: 'blue', k: 'VIGENTE' };
+  else if (hoyN < dN) est = { t: 'Por iniciar', c: 'blue', k: 'VIGENTE' };
+  else if (diasRest <= 30) est = { t: '⏳ Vence en ' + diasRest + ' día' + (diasRest === 1 ? '' : 's'), c: 'red', k: 'RIESGO' };
+  else if (tiempo - compPct > 0.10) est = { t: '⚠ Atrasado', c: 'yellow', k: 'RIESGO' };
+  else est = { t: '✓ Al día', c: 'green', k: 'VIGENTE' };
+  const mesesRest = Math.max(1, (hN - Math.max(hoyN, dN) + 1) / 30.4);
+  return { act, comp, dev, saldo, tiempo, compPct, devPct, diasRest, est, porMes: saldo > 0 ? saldo / mesesRest : 0, ideal: p.monto * tiempo };
+}
+function ppBarra_(x, grande) {
+  const h = grande ? 22 : 10, r = grande ? 8 : 6;
+  const w = v => Math.max(0, Math.min(100, v * 100)).toFixed(1) + '%';
+  return '<div style="position:relative;height:' + h + 'px;background:var(--surface2);border-radius:' + r + 'px;min-width:150px' + (grande ? ';margin-top:18px' : '') + '">' +
+    '<div style="position:absolute;left:0;top:0;bottom:0;width:' + w(x.compPct) + ';background:rgba(59,130,246,.45);border-radius:' + r + 'px"></div>' +
+    '<div style="position:absolute;left:0;top:0;bottom:0;width:' + w(x.devPct) + ';background:#3b82f6;border-radius:' + r + 'px"></div>' +
+    (x.tiempo > 0 && x.tiempo < 1 ? '<div style="position:absolute;top:' + (grande ? -8 : -4) + 'px;bottom:' + (grande ? -8 : -4) + 'px;left:' + w(x.tiempo) + ';width:2px;background:var(--accent)">' + (grande ? '<span style="position:absolute;top:-16px;left:-9px;font-size:10px;color:var(--accent)">hoy</span>' : '') + '</div>' : '') +
+    '</div>';
+}
+async function ppCargar_(forzar) {
+  if (_pp.cargando || (_pp.data && !forzar)) return;
+  _pp.cargando = true; _pp.err = '';
+  try { _pp.data = await cfgPost_({ action: 'ppListar' }); }
+  catch (e) { _pp.err = e.message; }
+  _pp.cargando = false;
+  if (_cfg && _cfg.sub === 'prepagos') cfgPintar_();
+}
+function ppIr_(vista, sel) { _pp.vista = vista; if (sel !== undefined) _pp.sel = sel; _pp.manual = false; _pp.pdfB64 = null; _pp.pdfNombre = ''; cfgPintar_(); window.scrollTo(0, 0); }
+function ppPintar_() {
+  if (_pp.err) return '<div style="padding:30px;text-align:center;color:var(--red)">❌ ' + esc(_pp.err) + '<br><button onclick="ppCargar_(true)" style="margin-top:10px;padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font-family:inherit">Reintentar</button></div>';
+  if (!_pp.data) { ppCargar_(); return '<div style="padding:30px;text-align:center;color:var(--muted)">⏳ Cargando prepagos…</div>'; }
+  if (_pp.vista === 'form') return ppPintarForm_();
+  if (_pp.vista === 'ficha' && _pp.data.prepagos.find(p => p.id === _pp.sel)) return ppPintarFicha_();
+  return ppPintarPanel_();
+}
+const PP_BTN = 'padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;font-family:inherit;font-size:12px;font-weight:600';
+const PP_BTN_PRI = 'padding:8px 14px;border-radius:8px;border:none;background:var(--accent);color:#000;cursor:pointer;font-family:inherit;font-size:12px;font-weight:800';
+const PP_CARD = 'background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:12px';
+const PP_TH = 'text-align:left;color:var(--muted);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.5px;padding:8px 10px;border-bottom:1px solid var(--border);white-space:nowrap';
+const PP_TD = 'padding:10px;border-bottom:1px solid var(--border);vertical-align:middle;font-size:12.5px;white-space:nowrap';
+function ppKpi_(l, v, n, color, borde) {
+  return '<div style="background:var(--surface);border:1px solid ' + (borde || 'var(--border)') + ';border-radius:12px;padding:12px 14px;min-width:0"><div style="color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.5px">' + l + '</div>' +
+    '<div style="font-family:\'DM Mono\',monospace;font-size:20px;font-weight:600;margin-top:5px;color:' + (color || 'var(--text)') + '">' + v + '</div><div style="color:var(--muted);font-size:11px;margin-top:3px">' + n + '</div></div>';
+}
+function ppPintarPanel_() {
+  const d = _pp.data, hoy = ppHoyStr_();
+  const filas = d.prepagos.map(p => ({ p, x: ppCalc_(p, d.consumos, hoy) }));
+  const vig = filas.filter(f => f.p.estado !== 'ANULADO' && f.p.hasta >= hoy);
+  const sum = (arr, k) => arr.reduce((a, f) => a + f.x[k], 0);
+  const riesgo = vig.filter(f => f.x.diasRest <= 30 && f.x.saldo > 0.5);
+  const totMonto = vig.reduce((a, f) => a + f.p.monto, 0);
+  const ejecs = [...new Set(d.prepagos.map(p => p.ejecutiva).filter(Boolean))].sort();
+  let lista = filas.filter(f => _pp.fEstado === 'TODOS' ? true : _pp.fEstado === 'VIGENTES' ? f.x.est.k !== 'CERRADO' : _pp.fEstado === 'RIESGO' ? f.x.est.k === 'RIESGO' : f.x.est.k === 'CERRADO');
+  if (_pp.fEjec) lista = lista.filter(f => f.p.ejecutiva === _pp.fEjec);
+  const orden = { RIESGO: 0, VIGENTE: 1, CERRADO: 2 };
+  lista.sort((a, b) => (orden[a.x.est.k] - orden[b.x.est.k]) || (a.p.hasta < b.p.hasta ? -1 : 1));
+  const sel = (id, val, opts) => '<select onchange="_pp.' + id + '=this.value;cfgPintar_()" style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:7px 10px;color:var(--text);font-family:inherit;font-size:12px">' +
+    opts.map(o => '<option value="' + esc(o[0]) + '"' + (o[0] === val ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select>';
+  let h = '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px">' +
+    '<div style="flex:1;min-width:220px"><div style="font-size:15px;font-weight:800">💳 Prepagos</div><div style="font-size:12px;color:var(--muted)">Montos pre-facturados que el cliente va usando en espacios durante su vigencia</div></div>' +
+    sel('fEstado', _pp.fEstado, [['VIGENTES', 'Vigentes'], ['RIESGO', 'En riesgo'], ['CERRADOS', 'Cerrados y anulados'], ['TODOS', 'Todos']]) +
+    sel('fEjec', _pp.fEjec, [['', 'Todas las ejecutivas']].concat(ejecs.map(e => [e, e]))) +
+    '<button onclick="ppCargar_(true)" title="Volver a leer" style="' + PP_BTN + '">↻</button>' +
+    '<button onclick="ppIr_(\'form\', null)" style="' + PP_BTN_PRI + '">+ Nuevo prepago</button></div>';
+  h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px">' +
+    ppKpi_('Prepagado vigente', qzMoney(totMonto), vig.length + ' prepago' + (vig.length === 1 ? '' : 's')) +
+    ppKpi_('Comprometido', qzMoney(sum(vig, 'comp')), (totMonto ? Math.round(sum(vig, 'comp') / totMonto * 100) : 0) + '% asignado a espacios', '#93c5fd') +
+    ppKpi_('Devengado', qzMoney(Math.round(sum(vig, 'dev'))), 'ya corrió en el tiempo', '#3b82f6') +
+    ppKpi_('Saldo libre', qzMoney(sum(vig, 'saldo')), 'por elegir espacios', '#10b981') +
+    ppKpi_('En riesgo', qzMoney(riesgo.reduce((a, f) => a + f.x.saldo, 0)), 'vence en 30 días o menos', '#ef4444', riesgo.length ? 'rgba(239,68,68,.45)' : '') + '</div>';
+  if (!d.prepagos.length) return h + '<div style="' + PP_CARD + ';text-align:center;color:var(--muted);padding:30px">Todavía no hay prepagos. Crea el primero con <b>+ Nuevo prepago</b>.</div>';
+  h += '<div style="' + PP_CARD + ';padding:4px 6px;overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr>' +
+    ['Prepago', 'Cliente', 'Ejecutiva', 'Vigencia', 'Monto', 'Consumo', 'Saldo libre', 'Estado'].map((t, i) => '<th style="' + PP_TH + (i === 4 || i === 6 ? ';text-align:right' : '') + '">' + t + '</th>').join('') + '</tr></thead><tbody>';
+  if (!lista.length) h += '<tr><td colspan="8" style="' + PP_TD + ';text-align:center;color:var(--muted)">Nada con este filtro</td></tr>';
+  lista.forEach(({ p, x }) => {
+    const apagado = x.est.k === 'CERRADO';
+    h += '<tr onclick="ppIr_(\'ficha\',\'' + esc(p.id) + '\')" style="cursor:pointer' + (apagado ? ';opacity:.6' : '') + '" onmouseover="this.style.background=\'var(--surface2)\'" onmouseout="this.style.background=\'\'">' +
+      '<td style="' + PP_TD + ';font-family:\'DM Mono\',monospace">' + esc(p.id) + '</td><td style="' + PP_TD + '"><b>' + esc(p.cliente) + '</b></td><td style="' + PP_TD + '">' + esc(p.ejecutiva) + '</td>' +
+      '<td style="' + PP_TD + ';font-family:\'DM Mono\',monospace;font-size:11.5px">' + ppFechaCorta_(p.desde) + ' → ' + ppFechaCorta_(p.hasta) + '</td>' +
+      '<td style="' + PP_TD + ';text-align:right;font-family:\'DM Mono\',monospace">' + qzMoney(p.monto) + '</td>' +
+      '<td style="' + PP_TD + ';min-width:190px">' + ppBarra_(x) + '<div style="color:var(--muted);font-size:10.5px;margin-top:4px">' + Math.round(x.compPct * 100) + '% comprometido · ' + Math.round(x.tiempo * 100) + '% del tiempo</div></td>' +
+      '<td style="' + PP_TD + ';text-align:right;font-family:\'DM Mono\',monospace;color:' + (x.est.c === 'red' ? '#ef4444' : x.saldo > 0.5 ? '#10b981' : 'var(--muted)') + '">' + qzMoney(Math.max(0, x.saldo)) + '</td>' +
+      '<td style="' + PP_TD + '">' + ppPill_(x.est.t, x.est.c) + '</td></tr>';
+  });
+  h += '</tbody></table></div>' +
+    '<div style="display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:11px"><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#3b82f6;margin-right:5px;vertical-align:-1px"></i>Devengado (ya corrió)</span>' +
+    '<span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:rgba(59,130,246,.45);margin-right:5px;vertical-align:-1px"></i>Comprometido (asignado a espacios)</span>' +
+    '<span><i style="display:inline-block;width:3px;height:10px;background:var(--accent);margin-right:5px;vertical-align:-1px"></i>Hoy dentro de la vigencia</span><span>Clic en una fila → ficha</span></div>';
+  return h;
+}
+// Reparte cada consumo por mes (por días): parte ya corrida y parte comprometida a futuro
+function ppPorMes_(p, act, hoy) {
+  const hoyN = ppDiaN_(hoy), out = [];
+  let y = +p.desde.slice(0, 4), m = +p.desde.slice(5, 7);
+  const yF = +p.hasta.slice(0, 4), mF = +p.hasta.slice(5, 7);
+  let guard = 0;
+  while ((y < yF || (y === yF && m <= mF)) && guard++ < 60) {
+    const ini = ppDiaN_(y + '-' + String(m).padStart(2, '0') + '-01');
+    const fin = ppDiaN_((m === 12 ? (y + 1) + '-01' : y + '-' + String(m + 1).padStart(2, '0')) + '-01') - 1;
+    let dev = 0, fut = 0;
+    act.forEach(c => {
+      const a = ppDiaN_(c.inicio), b = ppDiaN_(c.fin); if (!(b >= a)) return;
+      const porDia = c.valor / (b - a + 1);
+      const s = Math.max(a, ini), e = Math.min(b, fin); if (e < s) return;
+      const pas = Math.max(0, Math.min(e, hoyN) - s + 1);
+      dev += pas * porDia; fut += (e - s + 1 - pas) * porDia;
+    });
+    out.push({ et: PP_MESES[m - 1] + (y !== +p.desde.slice(0, 4) || yF !== y ? ' ' + String(y).slice(2) : ''), dev, fut, ahora: hoyN >= ini && hoyN <= fin });
+    m++; if (m > 12) { m = 1; y++; }
+  }
+  return out;
+}
+function ppPintarFicha_() {
+  const d = _pp.data, hoy = ppHoyStr_();
+  const p = d.prepagos.find(q => q.id === _pp.sel);
+  const x = ppCalc_(p, d.consumos, hoy);
+  const todos = d.consumos.filter(c => c.prepago === p.id).sort((a, b) => (a.estado === b.estado ? 0 : a.estado === 'ACTIVO' ? -1 : 1) || (a.inicio < b.inicio ? -1 : 1));
+  const hoyN = ppDiaN_(hoy);
+  const vigente = p.estado !== 'ANULADO' && hoy <= p.hasta;
+  let h = '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:12px"><div style="flex:1;min-width:260px">' +
+    '<a onclick="ppIr_(\'panel\')" style="color:var(--muted);font-size:12px;cursor:pointer">← Prepagos</a>' +
+    '<div style="font-size:18px;font-weight:800;margin-top:6px"><span style="color:var(--accent);font-family:\'DM Mono\',monospace">' + esc(p.id) + '</span> · ' + esc(p.cliente) + ' ' + ppPill_(x.est.t, x.est.c) + '</div>' +
+    '<div style="font-size:12px;color:var(--muted);margin-top:4px">Ejecutiva ' + esc(p.ejecutiva) + (p.factura ? ' · Factura ' + esc(p.factura) : '') + (p.fechaPago ? ' pagada ' + ppFechaCorta_(p.fechaPago) : '') +
+    ' · Vigencia <b style="color:var(--text)">' + ppFechaCorta_(p.desde) + ' → ' + ppFechaCorta_(p.hasta) + '</b> · Vale para ' + (p.valePara === 'TODO' ? 'vallas, LED y Scrolling' : p.valePara.toLowerCase()) +
+    (p.pdf ? ' · <a href="' + esc(p.pdf) + '" target="_blank" rel="noopener" style="color:#60a5fa">📎 factura</a>' : '') + '</div>' +
+    (p.notas ? '<div style="font-size:12px;color:var(--muted);margin-top:3px">📝 ' + esc(p.notas) + '</div>' : '') + '</div>' +
+    '<button onclick="ppExcel_(\'' + esc(p.id) + '\')" style="' + PP_BTN + '">⬇ Excel</button>' +
+    '<button onclick="ppIr_(\'form\',\'' + esc(p.id) + '\')" style="' + PP_BTN + '">✎ Editar</button>' +
+    (p.estado !== 'ANULADO' ? '<button onclick="_pp.manual=!_pp.manual;cfgPintar_()" style="' + PP_BTN_PRI + '">+ Asignar contratación</button>' : '') + '</div>';
+  h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px">' +
+    ppKpi_('Monto pre-facturado', qzMoney(p.monto), '100%') +
+    ppKpi_('Comprometido', qzMoney(x.comp), Math.round(x.compPct * 100) + '% · ' + x.act.length + ' contratación' + (x.act.length === 1 ? '' : 'es'), '#93c5fd') +
+    ppKpi_('Devengado', qzMoney(Math.round(x.dev)), Math.round(x.devPct * 100) + '% · ya corrió al ' + ppFechaCorta_(hoy), '#3b82f6') +
+    ppKpi_('Saldo libre', qzMoney(Math.max(0, x.saldo)), Math.round(Math.max(0, 1 - x.compPct) * 100) + '% · por elegir espacios', '#10b981') + '</div>';
+  if (_pp.manual) h += ppPintarManual_(p);
+  // consumo vs tiempo + mensaje
+  let msg = '', cls = 'yellow';
+  if (p.estado === 'ANULADO') { msg = 'Este prepago está anulado.'; cls = 'gray'; }
+  else if (hoy > p.hasta) { msg = x.saldo > 0.5 ? 'Venció el ' + ppFechaCorta_(p.hasta) + ' con <b>' + qzMoney(x.saldo) + '</b> sin usar. Qué pasa con ese saldo: <b>' + esc(p.alVencer.toLowerCase()) + '</b>.' : 'Se usó completo.'; cls = x.saldo > 0.5 ? 'red' : 'green'; }
+  else if (x.saldo <= 0.5) { msg = 'Ya está asignado completo a espacios. Lo que falta es solo que corra el tiempo.'; cls = 'green'; }
+  else if (hoy < p.desde) { msg = 'Empieza el ' + ppFechaCorta_(p.desde) + '. Hay ' + qzMoney(x.saldo) + ' por asignar (ritmo ideal ' + qzMoney(Math.round(p.monto / Math.max(1, (ppDiaN_(p.hasta) - ppDiaN_(p.desde) + 1) / 30.4))) + ' por mes).'; cls = 'blue'; }
+  else if (x.est.k === 'RIESGO') { msg = 'Pasó el <b>' + Math.round(x.tiempo * 100) + '%</b> de la vigencia y está comprometido el <b>' + Math.round(x.compPct * 100) + '%</b>. Para usarlo todo a tiempo necesitan asignar unos <b>' + qzMoney(Math.round(x.porMes)) + ' por mes</b> hasta el ' + ppFechaCorta_(p.hasta) + '.'; cls = x.est.c; }
+  else { msg = 'Va al día: comprometido ' + Math.round(x.compPct * 100) + '% con ' + Math.round(x.tiempo * 100) + '% del tiempo. Quedan ' + qzMoney(x.saldo) + ' por asignar (' + qzMoney(Math.round(x.porMes)) + ' por mes).'; cls = 'green'; }
+  const ac = PP_COLORES[cls] || PP_COLORES.gray;
+  h += '<div style="' + PP_CARD + '"><div style="display:flex;justify-content:space-between;font-size:13px;font-weight:700">Consumo vs. tiempo <span style="font-weight:400;color:var(--muted);font-size:11px">' + (hoy <= p.hasta ? 'quedan ' + Math.max(0, x.diasRest) + ' días de vigencia' : 'vigencia terminada') + '</span></div>' +
+    ppBarra_(x, true) + '<div style="display:flex;justify-content:space-between;color:var(--muted);font-size:10.5px;margin-top:6px;font-family:\'DM Mono\',monospace"><span>' + ppFechaCorta_(p.desde) + '</span><span>' + ppFechaCorta_(p.hasta) + '</span></div>' +
+    '<div style="margin-top:10px;border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.5;background:' + ac[0] + ';color:' + ac[1] + '">' + msg +
+    (vigente && x.saldo > 0.5 ? '<div style="opacity:.85;margin-top:3px">Aviso por correo a ' + esc(p.ejecutiva) + ' y a JORGE a 60, 30 y 15 días del vencimiento si queda saldo.</div>' : '') + '</div></div>';
+  // gráfico mensual + resumen contable
+  const meses = ppPorMes_(p, x.act, hoy);
+  const nM = meses.length || 1, ideal = p.monto / nM;
+  const max = Math.max(ideal * 1.25, ...meses.map(mm => mm.dev + mm.fut), 1);
+  let graf = '<div style="position:relative;display:flex;align-items:flex-end;gap:5px;height:150px;border-bottom:1px solid var(--border);padding-top:14px">' +
+    '<div style="position:absolute;left:0;right:0;bottom:' + (ideal / max * 100).toFixed(1) + '%;border-top:1px dashed rgba(245,158,11,.6)"></div>';
+  meses.forEach(mm => {
+    const tot = mm.dev + mm.fut;
+    graf += '<div title="' + esc(mm.et) + ': devengado ' + qzMoney(Math.round(mm.dev)) + ' · comprometido a futuro ' + qzMoney(Math.round(mm.fut)) + '" style="flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative">' +
+      (tot ? '<div style="position:absolute;bottom:calc(' + (tot / max * 100).toFixed(1) + '% + 2px);font-size:9px;color:var(--muted)">' + (tot >= 1000 ? (tot / 1000).toFixed(1) + 'k' : Math.round(tot)) + '</div>' : '') +
+      (mm.fut ? '<div style="width:100%;max-width:30px;height:' + (mm.fut / max * 100).toFixed(1) + '%;background:repeating-linear-gradient(45deg,rgba(59,130,246,.45) 0 4px,rgba(59,130,246,.18) 4px 8px);border-radius:' + (mm.dev ? '4px 4px 0 0' : '4px 4px 0 0') + '"></div>' : '') +
+      (mm.dev ? '<div style="width:100%;max-width:30px;height:' + (mm.dev / max * 100).toFixed(1) + '%;background:#3b82f6;border-radius:' + (mm.fut ? '0' : '4px 4px 0 0') + '"></div>' : '') + '</div>';
+  });
+  graf += '</div><div style="display:flex;gap:5px;margin-top:5px">' + meses.map(mm => '<span style="flex:1;text-align:center;font-size:9.5px;color:' + (mm.ahora ? 'var(--accent);font-weight:700' : 'var(--muted)') + '">' + esc(mm.et) + '</span>').join('') + '</div>' +
+    '<div style="display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:10.5px;margin-top:8px"><span>■ <span style="color:#3b82f6">devengado</span></span><span>▨ comprometido a futuro</span><span style="color:#f59e0b">- - ritmo ideal (' + qzMoney(Math.round(ideal)) + '/mes)</span></div>';
+  const fila = (l, v, c, sub) => '<tr><td style="' + PP_TD + (sub ? ';color:var(--muted);padding-left:20px' : '') + '">' + l + '</td><td style="' + PP_TD + ';text-align:right;font-family:\'DM Mono\',monospace' + (c ? ';color:' + c : '') + '">' + v + '</td></tr>';
+  h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px">' +
+    '<div style="' + PP_CARD + '"><div style="font-size:13px;font-weight:700;margin-bottom:6px">Devengado por mes</div>' + graf + '</div>' +
+    '<div style="' + PP_CARD + '"><div style="font-size:13px;font-weight:700;margin-bottom:6px">Resumen contable</div><table style="width:100%;border-collapse:collapse">' +
+    fila('Pre-facturado', qzMoney(p.monto)) + fila('Devengado a la fecha', qzMoney(Math.round(x.dev * 100) / 100), '#3b82f6') +
+    fila('Anticipo pendiente de devengar', qzMoney(Math.round((p.monto - x.dev) * 100) / 100)) +
+    fila('de eso, ya comprometido', qzMoney(Math.round((x.comp - x.dev) * 100) / 100), '', true) + fila('de eso, sin asignar', qzMoney(Math.max(0, x.saldo)), '', true) +
+    fila('<b>Si vence sin usar</b>', qzMoney(Math.max(0, x.saldo)), x.saldo > 0.5 ? '#ef4444' : '') + '</table>' +
+    '<div style="font-size:11.5px;color:var(--muted);margin-top:8px">Si queda saldo al vencer: <b style="color:var(--text)">' + esc(p.alVencer.toLowerCase()) + '</b></div></div></div>';
+  // consumos
+  h += '<div style="' + PP_CARD + ';padding:12px 6px 4px;overflow-x:auto"><div style="font-size:13px;font-weight:700;padding:0 10px 6px">Dónde se ha consumido <span style="font-weight:400;color:var(--muted);font-size:11px">· ' + x.act.length + ' activa' + (x.act.length === 1 ? '' : 's') + '</span></div>' +
+    '<table style="width:100%;border-collapse:collapse"><thead><tr>' + ['Elemento', 'Tipo', 'Ubicación', 'Periodo', 'Valor', 'Avance', 'Devengado', 'Estado', ''].map((t, i) => '<th style="' + PP_TH + (i === 4 || i === 6 ? ';text-align:right' : '') + '">' + t + '</th>').join('') + '</tr></thead><tbody>';
+  if (!todos.length) h += '<tr><td colspan="9" style="' + PP_TD + ';text-align:center;color:var(--muted)">Todavía no hay contrataciones con este prepago. Al contratar, elige <b>Con prepago</b>; o usa <b>+ Asignar contratación</b> para una que ya existe.</td></tr>';
+  todos.forEach(c => {
+    const act = c.estado === 'ACTIVO', fr = act ? ppFrac_(c, hoyN) : 0;
+    const v = (typeof DATA !== 'undefined' && DATA) ? DATA.find(z => String(z.codigo).trim().toUpperCase() === String(c.codigo).trim().toUpperCase()) : null;
+    const ubic = c.detalle || (v ? (v.direccion || v.lugar || '') : '');
+    const est = !act ? ppPill_('Devuelto al saldo', 'gray') : fr >= 1 ? ppPill_('Terminado', 'gray') : fr > 0 ? ppPill_('Al aire', 'green') : ppPill_('Por empezar', 'blue');
+    h += '<tr style="' + (act ? '' : 'opacity:.5') + '" title="' + esc((c.origen ? c.origen + ' · ' : '') + 'registró ' + c.por + (c.nota ? ' · ' + c.nota : '')) + '">' +
+      '<td style="' + PP_TD + ';font-family:\'DM Mono\',monospace">' + esc(c.codigo) + '</td><td style="' + PP_TD + '"><span style="font-size:10px;padding:2px 7px;border-radius:5px;background:var(--surface2);border:1px solid var(--border);color:var(--muted)">' + esc(c.tipo) + '</span></td>' +
+      '<td style="' + PP_TD + ';max-width:240px;overflow:hidden;text-overflow:ellipsis">' + esc(String(ubic).slice(0, 60)) + '</td>' +
+      '<td style="' + PP_TD + ';font-family:\'DM Mono\',monospace;font-size:11.5px">' + ppFechaCorta_(c.inicio) + ' → ' + ppFechaCorta_(c.fin) + '</td>' +
+      '<td style="' + PP_TD + ';text-align:right;font-family:\'DM Mono\',monospace">' + qzMoney(c.valor) + '</td>' +
+      '<td style="' + PP_TD + '"><div style="height:5px;width:90px;background:var(--surface2);border-radius:3px"><div style="height:100%;width:' + (fr * 100).toFixed(0) + '%;background:#3b82f6;border-radius:3px"></div></div></td>' +
+      '<td style="' + PP_TD + ';text-align:right;font-family:\'DM Mono\',monospace">' + qzMoney(Math.round(c.valor * fr * 100) / 100) + '</td><td style="' + PP_TD + '">' + est + '</td>' +
+      '<td style="' + PP_TD + '">' + (act ? '<button onclick="ppDevolver_(\'' + esc(c.id) + '\')" title="Si esta contratación se canceló o se cargó por error" style="background:none;border:1px solid var(--border);border-radius:6px;color:var(--muted);cursor:pointer;font-size:11px;padding:3px 8px;font-family:inherit">↩ Devolver al saldo</button>' : '') + '</td></tr>';
+  });
+  h += '</tbody><tfoot><tr><td colspan="4" style="' + PP_TD + ';color:var(--muted)">Total activo</td><td style="' + PP_TD + ';text-align:right;font-family:\'DM Mono\',monospace"><b>' + qzMoney(x.comp) + '</b></td><td style="' + PP_TD + '"></td><td style="' + PP_TD + ';text-align:right;font-family:\'DM Mono\',monospace"><b>' + qzMoney(Math.round(x.dev * 100) / 100) + '</b></td><td colspan="2" style="' + PP_TD + '"></td></tr></tfoot></table></div>';
+  if (p.estado !== 'ANULADO' && !x.act.length) h += '<div style="text-align:right"><button onclick="ppAnular_(\'' + esc(p.id) + '\')" style="' + PP_BTN + ';color:#ef4444">Anular este prepago</button></div>';
+  return h;
+}
+const PP_INP = 'width:100%;box-sizing:border-box;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:9px 11px;color:var(--text);font-family:inherit;font-size:13px';
+const PP_LBL = 'display:block;color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.5px;margin:10px 0 5px';
+function ppPintarManual_(p) {
+  const hoy = ppHoyStr_();
+  return '<div style="' + PP_CARD + ';border-color:rgba(245,158,11,.45)"><div style="font-size:13px;font-weight:800;margin-bottom:2px">+ Asignar una contratación a este prepago</div>' +
+    '<div style="font-size:11.5px;color:var(--muted)">Para contrataciones que ya existen (o hechas antes de esta función). Lo nuevo se asigna solo al contratar con <b>Con prepago</b>.</div>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0 12px">' +
+    '<div><label style="' + PP_LBL + '">Tipo</label><select id="ppm-tipo" style="' + PP_INP + '">' + ['VALLA', 'LED', 'SCROLLING'].filter(t => p.valePara === 'TODO' || p.valePara === t).map(t => '<option>' + t + '</option>').join('') + '</select></div>' +
+    '<div><label style="' + PP_LBL + '">Código</label><input id="ppm-codigo" style="' + PP_INP + '" placeholder="Ej: FGYQ-A-546"></div>' +
+    '<div><label style="' + PP_LBL + '">Inicio</label><input id="ppm-inicio" type="date" style="' + PP_INP + '" value="' + (hoy < p.desde ? p.desde : hoy) + '"></div>' +
+    '<div><label style="' + PP_LBL + '">Fin</label><input id="ppm-fin" type="date" style="' + PP_INP + '"></div>' +
+    '<div><label style="' + PP_LBL + '">Valor total (USD)</label><input id="ppm-valor" type="number" min="0" step="0.01" style="' + PP_INP + '" placeholder="Ej: 7200"></div></div>' +
+    '<label style="' + PP_LBL + '">Ubicación / nota (opcional)</label><input id="ppm-detalle" style="' + PP_INP + '">' +
+    '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button onclick="_pp.manual=false;cfgPintar_()" style="' + PP_BTN + '">Cancelar</button><button onclick="ppGuardarManual_(\'' + esc(p.id) + '\')" style="' + PP_BTN_PRI + '">Asignar</button></div></div>';
+}
+function ppPintarForm_() {
+  const p = _pp.sel ? (_pp.data.prepagos.find(q => q.id === _pp.sel) || {}) : {};
+  const nuevo = !p.id;
+  const clientes = new Set();
+  try { (DATA || []).forEach(v => { if (v.cliente) clientes.add(String(v.cliente).trim().toUpperCase()); if (v.cliente_reserva) clientes.add(String(v.cliente_reserva).trim().toUpperCase()); }); } catch (e) {}
+  _pp.data.prepagos.forEach(q => clientes.add(q.cliente));
+  const ejecs = nxEjecutivas_();
+  if (p.ejecutiva && !ejecs.includes(p.ejecutiva)) ejecs.push(p.ejecutiva);
+  const opt = (arr, val) => arr.map(o => { const v = Array.isArray(o) ? o[0] : o, t = Array.isArray(o) ? o[1] : o; return '<option value="' + esc(v) + '"' + (v === val ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('');
+  const anio = new Date().getFullYear() + (new Date().getMonth() >= 10 ? 1 : 0);
+  return '<div style="max-width:680px;margin:0 auto"><a onclick="ppIr_(' + (nuevo ? '\'panel\'' : '\'ficha\',\'' + esc(p.id) + '\'') + ')" style="color:var(--muted);font-size:12px;cursor:pointer">← Volver</a>' +
+    '<div style="' + PP_CARD + ';margin-top:8px"><div style="font-size:15px;font-weight:800">' + (nuevo ? 'Nuevo prepago' : 'Editar ' + esc(p.id)) + '</div>' +
+    '<datalist id="pp-clientes">' + [...clientes].sort().map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>' +
+    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:0 12px">' +
+    '<div><label style="' + PP_LBL + '">Cliente</label><input id="ppf-cliente" list="pp-clientes" style="' + PP_INP + '" value="' + esc(p.cliente || '') + '" placeholder="Igual que se escribe al contratar"></div>' +
+    '<div><label style="' + PP_LBL + '">Ejecutiva</label><select id="ppf-ejecutiva" style="' + PP_INP + '"><option value="">Seleccionar…</option>' + opt(ejecs, p.ejecutiva || '') + '</select></div></div>' +
+    '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 12px">' +
+    '<div><label style="' + PP_LBL + '">Monto pre-facturado (USD)</label><input id="ppf-monto" type="number" min="0" step="0.01" style="' + PP_INP + '" value="' + (p.monto || '') + '"></div>' +
+    '<div><label style="' + PP_LBL + '">N° factura</label><input id="ppf-factura" style="' + PP_INP + '" value="' + esc(p.factura || '') + '"></div>' +
+    '<div><label style="' + PP_LBL + '">Fecha de pago</label><input id="ppf-fechaPago" type="date" style="' + PP_INP + '" value="' + esc(p.fechaPago || '') + '"></div></div>' +
+    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:0 12px">' +
+    '<div><label style="' + PP_LBL + '">Consumir desde</label><input id="ppf-desde" type="date" style="' + PP_INP + '" value="' + esc(p.desde || anio + '-01-01') + '" oninput="ppFormRitmo_()"></div>' +
+    '<div><label style="' + PP_LBL + '">Consumir hasta</label><input id="ppf-hasta" type="date" style="' + PP_INP + '" value="' + esc(p.hasta || anio + '-12-31') + '" oninput="ppFormRitmo_()"></div>' +
+    '<div><label style="' + PP_LBL + '">Vale para</label><select id="ppf-valePara" style="' + PP_INP + '">' + opt([['TODO', 'Vallas, LED y Scrolling'], ['VALLA', 'Solo vallas'], ['LED', 'Solo LED'], ['SCROLLING', 'Solo Scrolling']], p.valePara || 'TODO') + '</select></div>' +
+    '<div><label style="' + PP_LBL + '">Si queda saldo al vencer</label><select id="ppf-alVencer" style="' + PP_INP + '">' + opt([['POR DEFINIR', 'Por definir'], ['SE PIERDE', 'Se pierde'], ['SE EXTIENDE', 'Se extiende la vigencia'], ['NOTA DE CRÉDITO', 'Nota de crédito']], p.alVencer || 'POR DEFINIR') + '</select></div></div>' +
+    '<label style="' + PP_LBL + '">Factura (PDF, opcional)' + (p.pdf ? ' · ya tiene una: <a href="' + esc(p.pdf) + '" target="_blank" rel="noopener" style="color:#60a5fa;text-transform:none">ver</a>' : '') + '</label>' +
+    '<div onclick="document.getElementById(\'ppf-pdf\').click()" style="border:1px dashed var(--border);border-radius:8px;padding:12px;text-align:center;color:var(--muted);font-size:12px;cursor:pointer" id="ppf-pdf-txt">' + (_pp.pdfNombre ? '✓ ' + esc(_pp.pdfNombre) : '📎 Clic para subir la factura') + '</div>' +
+    '<input type="file" id="ppf-pdf" accept="application/pdf" style="display:none" onchange="ppPdf_(event)">' +
+    '<label style="' + PP_LBL + '">Notas</label><input id="ppf-notas" style="' + PP_INP + '" value="' + esc(p.notas || '') + '" placeholder="Condiciones especiales, descuento acordado, etc.">' +
+    '<div id="ppf-ritmo" style="margin-top:12px;border-radius:10px;padding:10px 12px;font-size:12.5px;background:rgba(16,185,129,.08);border:1px solid rgba(16,185,129,.35);color:#6ee7b7"></div>' +
+    '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button onclick="ppIr_(' + (nuevo ? '\'panel\'' : '\'ficha\',\'' + esc(p.id) + '\'') + ')" style="' + PP_BTN + '">Cancelar</button>' +
+    '<button onclick="ppGuardarForm_(' + (nuevo ? '\'\'' : '\'' + esc(p.id) + '\'') + ')" style="' + PP_BTN_PRI + '">' + (nuevo ? 'Crear prepago' : 'Guardar cambios') + '</button></div></div></div>';
+}
+function ppFormRitmo_() {
+  const el = document.getElementById('ppf-ritmo'); if (!el) return;
+  const m = +((document.getElementById('ppf-monto') || {}).value || 0), a = ppDiaN_((document.getElementById('ppf-desde') || {}).value), b = ppDiaN_((document.getElementById('ppf-hasta') || {}).value);
+  if (!(b > a)) { el.textContent = '“Consumir hasta” debe ser posterior a “Consumir desde”.'; return; }
+  const meses = (b - a + 1) / 30.4;
+  el.innerHTML = 'Vigencia de <b>' + Math.round(meses * 10) / 10 + ' meses</b>' + (m > 0 ? '. Ritmo ideal: <b>' + qzMoney(Math.round(m / meses)) + ' por mes</b>.' : '.');
+}
+document.addEventListener('input', e => { if (e.target && e.target.id === 'ppf-monto') ppFormRitmo_(); }, true);
+function ppPdf_(ev) {
+  const f = ev.target.files[0]; if (!f) return;
+  if (f.type !== 'application/pdf') { showToast('❌ Solo PDF', 'error'); return; }
+  if (f.size > 10 * 1024 * 1024) { showToast('❌ El PDF no puede pasar de 10 MB', 'error'); return; }
+  const r = new FileReader();
+  r.onload = e => { _pp.pdfB64 = e.target.result.split(',')[1]; _pp.pdfNombre = f.name; const t = document.getElementById('ppf-pdf-txt'); if (t) t.textContent = '✓ ' + f.name; };
+  r.readAsDataURL(f);
+}
+async function ppGuardarForm_(id) {
+  if (!_cfg.data.tienePin) { showToast('Primero crea tu PIN de Configuración', 'info'); return; }
+  const v = k => ((document.getElementById('ppf-' + k) || {}).value || '').trim();
+  const prepago = { id: id || '', cliente: v('cliente').toUpperCase(), ejecutiva: v('ejecutiva'), monto: v('monto'), factura: v('factura'), fechaPago: v('fechaPago'),
+    desde: v('desde'), hasta: v('hasta'), valePara: v('valePara'), alVencer: v('alVencer'), notas: v('notas') };
+  const falta = [];
+  if (!prepago.cliente) falta.push('cliente'); if (!prepago.ejecutiva) falta.push('ejecutiva'); if (!(+prepago.monto > 0)) falta.push('monto');
+  if (!prepago.desde || !prepago.hasta) falta.push('vigencia');
+  if (falta.length) { showToast('Falta: ' + falta.join(', '), 'info'); return; }
+  if (prepago.hasta <= prepago.desde) { showToast('❌ “Consumir hasta” debe ser posterior a “Consumir desde”', 'error'); return; }
+  const pin = await cfgPedirPin_(id ? 'Guardar cambios de ' + id : 'Crear prepago');
+  if (!pin) return;
+  try {
+    const r = await cfgPost_({ action: 'ppGuardar', pin, prepago, pdfBase64: _pp.pdfB64 || '', pdfNombre: _pp.pdfNombre || '' });
+    showToast('✅ ' + (id ? 'Guardado' : 'Prepago ' + r.id + ' creado'), 'success');
+    await ppCargar_(true); ppIr_('ficha', r.id);
+  } catch (e) { showToast('❌ ' + e.message, 'error'); }
+}
+async function ppGuardarManual_(ppId) {
+  const v = k => ((document.getElementById('ppm-' + k) || {}).value || '').trim();
+  const consumo = { tipo: v('tipo'), codigo: v('codigo').toUpperCase(), inicio: v('inicio'), fin: v('fin'), valor: v('valor'), detalle: v('detalle') };
+  if (!consumo.codigo || !consumo.inicio || !consumo.fin || !(+consumo.valor > 0)) { showToast('Completa código, fechas y valor', 'info'); return; }
+  const pin = await cfgPedirPin_('Asignar ' + consumo.codigo + ' a ' + ppId);
+  if (!pin) return;
+  try {
+    await cfgPost_({ action: 'ppConsumoManual', pin, prepagoId: ppId, consumo });
+    showToast('✅ Asignado', 'success'); _pp.manual = false;
+    await ppCargar_(true);
+  } catch (e) { showToast('❌ ' + e.message, 'error'); }
+}
+// Pide un texto en la ventanita (motivo); devuelve el texto o null
+function ppPedirTexto_(titulo, sub, ph) {
+  return new Promise(res => {
+    document.getElementById('modalTitle').textContent = titulo;
+    document.getElementById('modalSubtitle').textContent = sub || '';
+    document.getElementById('modalBody').innerHTML = '<input id="ppTxtModal" maxlength="200" placeholder="' + esc(ph || '') + '" style="' + PP_INP + ';margin-bottom:12px">' +
+      '<div style="display:flex;gap:8px;justify-content:flex-end"><button id="ppTxtNo" style="' + PP_BTN + '">Cancelar</button><button id="ppTxtSi" style="' + PP_BTN_PRI + '">Continuar</button></div>';
+    const ov = document.getElementById('modalOverlay'); ov.classList.add('open');
+    const inp = document.getElementById('ppTxtModal'); setTimeout(() => inp.focus(), 50);
+    const fin = v => { ov.classList.remove('open'); res(v); };
+    document.getElementById('ppTxtNo').onclick = () => fin(null);
+    document.getElementById('ppTxtSi').onclick = () => fin(inp.value.trim() || null);
+    inp.onkeydown = e => { if (e.key === 'Enter') fin(inp.value.trim() || null); };
+  });
+}
+async function ppDevolver_(consumoId) {
+  const c = _pp.data.consumos.find(x => x.id === consumoId); if (!c) return;
+  const motivo = await ppPedirTexto_('↩ Devolver al saldo', c.codigo + ' · ' + qzMoney(c.valor) + ' vuelve a quedar libre en ' + c.prepago, 'Motivo (ej. se canceló el contrato)');
+  if (!motivo) return;
+  if (motivo.length < 3) { showToast('Escribe un motivo un poco más claro', 'info'); return; }
+  const pin = await cfgPedirPin_('Devolver ' + c.codigo + ' al saldo');
+  if (!pin) return;
+  try { await cfgPost_({ action: 'ppAnularConsumo', pin, id: consumoId, motivo }); showToast('✅ Devuelto al saldo', 'success'); await ppCargar_(true); }
+  catch (e) { showToast('❌ ' + e.message, 'error'); }
+}
+async function ppAnular_(id) {
+  const p = _pp.data.prepagos.find(x => x.id === id); if (!p) return;
+  const pin = await cfgPedirPin_('Anular ' + id + ' (' + p.cliente + ')');
+  if (!pin) return;
+  try { await cfgPost_({ action: 'ppGuardar', pin, anular: true, prepago: p }); showToast('✅ Prepago anulado', 'success'); await ppCargar_(true); }
+  catch (e) { showToast('❌ ' + e.message, 'error'); }
+}
+async function ppExcel_(id) {
+  const d = _pp.data, p = d.prepagos.find(x => x.id === id); if (!p) return;
+  try {
+    if (typeof ExcelJS === 'undefined') {
+      await new Promise((resolve, reject) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js'; s.onload = resolve; s.onerror = reject; document.head.appendChild(s); });
+    }
+    const hoy = ppHoyStr_(), x = ppCalc_(p, d.consumos, hoy), hoyN = ppDiaN_(hoy);
+    const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Prepago ' + id, { views: [{ showGridLines: false }] });
+    ws.columns = [{ width: 16 }, { width: 11 }, { width: 38 }, { width: 13 }, { width: 13 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 22 }];
+    const B = { bold: true }, money = '"$"#,##0.00';
+    ws.addRow(['Prepago ' + p.id + ' · ' + p.cliente]).font = { bold: true, size: 14 };
+    [['Ejecutiva', p.ejecutiva], ['Factura', p.factura], ['Vigencia', p.desde + ' a ' + p.hasta], ['Vale para', p.valePara], ['Si queda saldo', p.alVencer], ['Al', hoy]].forEach(r => { const row = ws.addRow(r); row.getCell(1).font = B; });
+    ws.addRow([]);
+    [['Monto', p.monto], ['Comprometido', x.comp], ['Devengado', Math.round(x.dev * 100) / 100], ['Saldo libre', Math.max(0, x.saldo)]].forEach(r => { const row = ws.addRow(r); row.getCell(1).font = B; row.getCell(2).numFmt = money; });
+    ws.addRow([]);
+    const hdr = ws.addRow(['Elemento', 'Tipo', 'Ubicación', 'Inicio', 'Fin', 'Valor', 'Devengado', 'Estado', 'Registró']);
+    hdr.eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1A2B4A' } }; });
+    d.consumos.filter(c => c.prepago === id).forEach(c => {
+      const act = c.estado === 'ACTIVO', fr = act ? ppFrac_(c, hoyN) : 0;
+      const v = (DATA || []).find(z => String(z.codigo).trim().toUpperCase() === String(c.codigo).trim().toUpperCase());
+      const row = ws.addRow([c.codigo, c.tipo, c.detalle || (v ? v.direccion || '' : ''), c.inicio, c.fin, c.valor, Math.round(c.valor * fr * 100) / 100, act ? (fr >= 1 ? 'Terminado' : fr > 0 ? 'Al aire' : 'Por empezar') : 'Devuelto al saldo', c.por]);
+      row.getCell(6).numFmt = money; row.getCell(7).numFmt = money;
+    });
+    const buf = await wb.xlsx.writeBuffer();
+    const url = URL.createObjectURL(new Blob([buf], { type: 'application/octet-stream' }));
+    const a = document.createElement('a'); a.href = url; a.download = 'Prepago_' + p.id + '_' + p.cliente.replace(/[^a-z0-9]/gi, '_') + '_' + hoy + '.xlsx';
+    document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    showToast('✓ Excel descargado', 'success');
+  } catch (e) { showToast('❌ No se pudo generar el Excel: ' + e.message, 'error'); }
+}
+
+// ── (2026-12-18) Configuración/Otros → Reservas: historial (hoja Historial_Reservas) ──
+let _hr = { filas: null, cod: '', cargando: false, err: '', total: 0 };
+async function hrCargar_() {
+  if (_hr.cargando) return;
+  _hr.cargando = true; _hr.err = '';
+  try { const r = await cfgPost_({ action: 'nxHistResListar', codigo: _hr.cod }); _hr.filas = r.filas || []; _hr.total = r.total || 0; }
+  catch (e) { _hr.err = e.message; }
+  _hr.cargando = false;
+  if (_cfg && _cfg.sub === 'reservas') cfgPintar_();
+}
+const HR_COLOR = { 'RESERVÓ': 'yellow', 'EN COLA': 'blue', 'PRE-RESERVÓ': 'blue', 'PRE-RESERVA ACTIVADA': 'yellow', 'ACTIVÓ COLA': 'yellow', 'SUBIÓ A COLA': 'blue', 'VENCIÓ': 'gray', 'CANCELÓ': 'gray', 'QUITÓ BLOQUEO': 'gray', 'LIBERÓ (admin)': 'red', 'CANCELADA (SE VA)': 'red', 'COLA DESCARTADA': 'red', 'EDICIÓN MANUAL': 'red', 'CONTRATÓ': 'green' };
+function hrPintar_() {
+  if (_hr.filas === null && !_hr.err) { hrCargar_(); return '<div style="padding:30px;text-align:center;color:var(--muted)">⏳ Cargando historial…</div>'; }
+  const fmt = s => { if (!s) return ''; const d = new Date(s); return isNaN(d) ? esc(s) : d.toLocaleString('es-EC', { timeZone: 'America/Guayaquil', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+  let h = '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px"><div style="flex:1;min-width:220px"><div style="font-size:15px;font-weight:800">📒 Historial de reservas</div>' +
+    '<div style="font-size:12px;color:var(--muted)">Cada reserva, cola, pre-reserva, vencimiento, cancelación y contratación. Se guarda en la hoja <b>Historial_Reservas</b>; empieza el día que se subió esta versión.</div></div>' +
+    '<input id="hrCod" value="' + esc(_hr.cod) + '" placeholder="Buscar por código" onkeydown="if(event.key===\'Enter\'){_hr.cod=this.value.trim();hrCargar_();}" style="' + PP_INP + ';width:200px">' +
+    '<button onclick="_hr.cod=document.getElementById(\'hrCod\').value.trim();hrCargar_()" style="' + PP_BTN + '">Buscar</button>' +
+    (_hr.cod ? '<button onclick="_hr.cod=\'\';hrCargar_()" style="' + PP_BTN + '">Ver todo</button>' : '') + '</div>';
+  if (_hr.err) return h + '<div style="color:var(--red);padding:20px">❌ ' + esc(_hr.err) + '</div>';
+  if (_hr.cargando) h += '<div style="color:var(--muted);font-size:12px;margin-bottom:8px">⏳ Actualizando…</div>';
+  if (!_hr.filas.length) return h + '<div style="' + PP_CARD + ';text-align:center;color:var(--muted);padding:30px">' + (_hr.cod ? 'Sin movimientos para ese código.' : 'Todavía no hay movimientos. Aparecerán desde la próxima reserva.') + '</div>';
+  h += '<div style="' + PP_CARD + ';padding:4px 6px;overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr>' +
+    ['Fecha', 'Código', 'Evento', 'Cliente', 'Ejecutiva', 'Vence', 'Hecho por', 'Detalle'].map(t => '<th style="' + PP_TH + '">' + t + '</th>').join('') + '</tr></thead><tbody>' +
+    _hr.filas.map(f => '<tr><td style="' + PP_TD + ';font-size:11.5px">' + fmt(f.fecha) + '</td><td style="' + PP_TD + ';font-family:\'DM Mono\',monospace"><a onclick="_hr.cod=\'' + esc(f.codigo) + '\';hrCargar_()" style="cursor:pointer;color:var(--text)">' + esc(f.codigo) + '</a></td>' +
+      '<td style="' + PP_TD + '">' + ppPill_(f.evento, HR_COLOR[f.evento] || 'gray') + '</td><td style="' + PP_TD + '">' + esc(f.cliente) + '</td><td style="' + PP_TD + '">' + esc(f.ejecutiva) + '</td>' +
+      '<td style="' + PP_TD + ';font-size:11.5px">' + fmt(f.vence) + '</td><td style="' + PP_TD + '">' + esc(f.por) + '</td><td style="' + PP_TD + ';white-space:normal;min-width:220px;color:var(--muted);font-size:11.5px">' + esc(f.detalle) + '</td></tr>').join('') +
+    '</tbody></table></div><div style="font-size:11px;color:var(--muted)">Mostrando ' + _hr.filas.length + (_hr.cod ? '' : ' de ' + _hr.total) + ' movimientos, el más reciente primero.</div>';
+  return h;
+}
+
+// ══════════════════════════════════════════════════════════════
+//  (2026-12-18) "¿Cómo se paga?" en los formularios de contratar
+//  Aparece solo si el cliente escrito tiene un prepago vigente con saldo.
+//  El servidor vuelve a validar todo con candado; esto es solo la vista previa.
+// ══════════════════════════════════════════════════════════════
+const _ppForm = {};
+function ppBloqueHTML_(k) { return '<div id="ppw-' + k + '" class="ppw" style="display:none;margin:12px 0"></div>'; }
+function ppRegistrar_(k, ctxFn) { _ppForm[k] = { ctx: ctxFn, lista: [], modo: 'normal', sel: '', buscado: null, t: null }; setTimeout(() => ppRefrescar_(k), 80); }
+function ppMeses30_(i, f) { if (!i || !f || f <= i) return 0; const d = Math.round((new Date(f + 'T00:00:00') - new Date(i + 'T00:00:00')) / 86400000); return d < 30 ? d / 30 : Math.round((d / 30) * 2) / 2; }
+function ppCtx_(k) { const f = _ppForm[k]; try { return (f && f.ctx()) || {}; } catch (e) { return {}; } }
+function ppRefrescar_(k) {
+  const f = _ppForm[k], el = document.getElementById('ppw-' + k); if (!f || !el) return;
+  const ctx = ppCtx_(k), cli = String(ctx.cliente || '').trim();
+  const clave = ctx.desactivado ? '' : cli.toUpperCase() + '|' + (ctx.tipo || '');
+  if (clave !== f.buscado) {
+    f.buscado = clave; clearTimeout(f.t); f.lista = [];
+    if (cli.length >= 2 && !ctx.desactivado) {
+      f.t = setTimeout(async () => {
+        try {
+          const r = await cfgPost_({ action: 'ppDisponibles', cliente: cli, tipo: ctx.tipo || '' });
+          if (f.buscado !== clave) return;
+          f.lista = r.lista || [];
+          if (!f.lista.find(p => p.id === f.sel)) f.sel = f.lista[0] ? f.lista[0].id : '';
+        } catch (e) { f.lista = []; }
+        ppPintarBloque_(k);
+      }, 450);
+    }
+  }
+  ppPintarBloque_(k);
+}
+function ppChequeo_(k) {
+  const f = _ppForm[k], ctx = ppCtx_(k);
+  const p = f && f.lista.find(x => x.id === f.sel);
+  if (!p) return { p: null, total: 0, msgs: [], error: '' };
+  const total = Math.round((Number(ctx.total) || 0) * 100) / 100;
+  const msgs = [], q = p.saldo - total;
+  if (!(total > 0)) msgs.push([false, 'Escribe el valor para ver cuánto descuenta']);
+  else msgs.push(q >= -0.009 ? [true, 'Alcanza el saldo del prepago'] : [false, 'Supera el saldo por ' + qzMoney(Math.round(-q * 100) / 100) + ': baja el valor o factura aparte']);
+  const okF = ctx.inicio && ctx.fin && ctx.inicio >= p.desde && ctx.fin <= p.hasta;
+  msgs.push(okF ? [true, 'Las fechas están dentro de la vigencia (' + ppFechaCorta_(p.desde) + ' → ' + ppFechaCorta_(p.hasta) + ')'] : [false, 'Las fechas deben estar entre ' + ppFechaCorta_(p.desde) + ' y ' + ppFechaCorta_(p.hasta)]);
+  const mal = msgs.find(m => !m[0]);
+  return { p, total, q, msgs, error: mal ? mal[1] : '' };
+}
+function ppPintarBloque_(k) {
+  const f = _ppForm[k], el = document.getElementById('ppw-' + k); if (!f || !el) return;
+  if (!f.lista.length) { el.style.display = 'none'; el.innerHTML = ''; f.modo = 'normal'; return; }
+  el.style.display = 'block';
+  const opc = (modo, tit, sub) => '<div onclick="_ppForm[\'' + k + '\'].modo=\'' + modo + '\';ppPintarBloque_(\'' + k + '\')" style="flex:1;cursor:pointer;border-radius:10px;padding:10px 12px;border:1px solid ' + (f.modo === modo ? '#3b82f6' : 'var(--border)') + ';background:' + (f.modo === modo ? 'rgba(59,130,246,.08)' : 'var(--bg)') + '"><b style="display:block;font-size:13px">' + tit + '</b><span style="color:var(--muted);font-size:11.5px">' + sub + '</span></div>';
+  let h = '<div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">¿Cómo se paga?</div>' +
+    '<div style="display:flex;gap:10px">' + opc('normal', 'Facturación normal', 'Se factura como siempre') + opc('pp', '💳 Con prepago', f.lista.length + ' prepago' + (f.lista.length === 1 ? '' : 's') + ' de este cliente con saldo') + '</div>';
+  if (f.modo === 'pp') {
+    const c = ppChequeo_(k);
+    h += '<select onchange="_ppForm[\'' + k + '\'].sel=this.value;ppPintarBloque_(\'' + k + '\')" style="width:100%;margin-top:10px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:9px 11px;color:var(--text);font-family:inherit;font-size:13px">' +
+      f.lista.map(p => '<option value="' + esc(p.id) + '"' + (p.id === f.sel ? ' selected' : '') + '>' + esc(p.id) + ' · saldo ' + qzMoney(p.saldo) + ' · vence ' + ppFechaCorta_(p.hasta) + '</option>').join('') + '</select>';
+    if (c.p) {
+      const caja = (l, v, col, sub) => '<div style="text-align:center"><div style="color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.5px">' + l + '</div><div style="font-family:\'DM Mono\',monospace;font-size:17px;margin-top:3px;color:' + col + '">' + v + '</div>' + (sub ? '<div style="color:var(--muted);font-size:10.5px">' + sub + '</div>' : '') + '</div>';
+      h += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:12px;margin-top:10px">' +
+        caja('Saldo ahora', qzMoney(c.p.saldo), 'var(--text)') + '<span style="color:var(--muted)">−</span>' + caja('Esta contratación', qzMoney(c.total), '#93c5fd') +
+        '<span style="color:var(--muted)">=</span>' + caja('Quedará', qzMoney(Math.max(0, Math.round(c.q * 100) / 100)), c.q < -0.009 ? '#ef4444' : '#10b981') + '</div>' +
+        '<div style="display:flex;flex-direction:column;gap:4px;margin-top:8px;font-size:12px">' + c.msgs.map(m => '<div style="color:' + (m[0] ? '#10b981' : '#ef4444') + '">' + (m[0] ? '✓ ' : '✕ ') + esc(m[1]) + '</div>').join('') + '</div>';
+    }
+  }
+  el.innerHTML = h;
+}
+function ppElegido_(k) { const f = _ppForm[k]; return f && f.modo === 'pp' && f.lista.length ? f.sel : ''; }
+function ppErrorPago_(k) { if (!ppElegido_(k)) return ''; const c = ppChequeo_(k); return c.error ? 'Prepago: ' + c.error : ''; }
+function ppAvisoOk_(json) { return json && json.prepago ? ' · Prepago ' + json.prepago.id + ': quedan ' + qzMoney(json.prepago.saldo) : ''; }
+let _ppAutoT = null;
+function ppAuto_(e) {
+  if (e && e.target && e.target.closest && e.target.closest('.ppw')) return;
+  clearTimeout(_ppAutoT);
+  _ppAutoT = setTimeout(() => Object.keys(_ppForm).forEach(k => { if (document.getElementById('ppw-' + k)) ppRefrescar_(k); }), 60);
+}
+document.addEventListener('input', ppAuto_, true);
+document.addEventListener('change', ppAuto_, true);
+document.addEventListener('click', ppAuto_, true);
+
+
+function ppV_(id) { return ((document.getElementById(id) || {}).value || '').trim(); }
+function ppNumTxt_(v) { return Number(String(v || '').replace(/[$,\s]/g, '')) || 0; }
 
 // ── (2026-11-06) Usuarios y permisos que vienen de Configuración ──
 // Sin configuración guardada, todo queda como siempre (las listas escritas en este archivo).
@@ -8184,6 +8675,7 @@ function abrirFormularioAnuncianteScrolling(codigo) {
         </select>
         <input type="text" id="scr-contratadopor-manual" placeholder="Especificar" style="display:none;margin-top:6px" oninput="checkScrForm()">
       </div>
+      ${ppBloqueHTML_('scr')}
       <div class="pdf-upload-area" id="scrPdfUploadArea" onclick="document.getElementById('scrPdfFileInput').click()">
         📎 <span id="scrPdfFileName">${nxPdfOpcional_() ? 'Click para subir la Orden de Contratación (opcional para admin)' : 'Click para subir la Orden de Contratación (PDF, obligatorio)'}</span>
       </div>
@@ -8193,6 +8685,8 @@ function abrirFormularioAnuncianteScrolling(codigo) {
   _scrPdfBase64 = null; _scrPdfFile = null;
   autoSetEjecutiva('scr-ejecutiva');
   checkScrForm();
+  ppRegistrar_('scr', () => ({ cliente: ppV_('scr-cliente'), tipo: 'SCROLLING', inicio: ppV_('scr-inicio'), fin: ppV_('scr-fin'),
+    total: (parseFloat(ppV_('scr-valor')) || 0) * ppMeses30_(ppV_('scr-inicio'), ppV_('scr-fin')) }));
 }
 
 function handleScrPdfFile(e) {
@@ -8271,6 +8765,8 @@ async function confirmarContratoScrolling(codigo) {
   } else if (!_scrPdfBase64 && !nxPdfOpcional_()) faltantes.push('PDF de la orden de contratación');
   if (faltantes.length) { showToast('Falta completar: ' + faltantes.join(', '), 'info'); return; }
   if (fin <= inicio) { showToast('❌ La fecha fin debe ser posterior a la fecha de inicio', 'error'); return; }
+  const ppErrS = ppErrorPago_('scr');
+  if (ppErrS) { showToast('❌ ' + ppErrS, 'error'); return; }
 
   const btn = document.getElementById('btnScrConfirmar');
   btn.disabled = true; btn.textContent = '⏳ Registrando...';
@@ -8278,11 +8774,12 @@ async function confirmarContratoScrolling(codigo) {
     const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify({
       action: 'registrarContratoScrolling', codigo, cliente, ejecutiva, inicio, fin,
       valorMensual, periodo, agenciaContratante, comisionAgencia, contratadoPor,
+      prepagoId: ppElegido_('scr'),
       pdfBase64: _scrPdfBase64, pdfNombre: _scrPdfFile ? _scrPdfFile.name : 'orden.pdf'
     })});
     const json = await res.json();
     if (json.error) throw new Error(json.error);
-    showToast('✅ Anunciante registrado', 'success');
+    showToast('✅ Anunciante registrado' + ppAvisoOk_(json), 'success');
     await cargarContratosScrollingGlobal();
     openModal(codigo);
   } catch (e) {
@@ -9588,6 +10085,7 @@ function openModalMultiContratar() {
           <input type="text" id="mct-comision-manual" placeholder="Ej: 12%" style="display:none;margin-top:6px" oninput="checkMultiForm()">
         </div>
       </div>
+      ${ppBloqueHTML_('mct')}
       <div class="pdf-upload-area" id="mpdfUploadArea" onclick="document.getElementById('mpdfFileInput').click()">
         <div class="pdf-icon">📎</div>
         <p><strong>Click para subir la Orden de Contratación</strong></p>
@@ -9601,6 +10099,8 @@ function openModalMultiContratar() {
     </div>`;
   document.getElementById('modalOverlay').classList.add('open');
   setTimeout(function(){ autoSetEjecutiva('mct-ejecutiva'); }, 50);
+  ppRegistrar_('mct', () => ({ cliente: ppV_('mct-cliente'), tipo: 'VALLA', inicio: ppV_('mct-inicio'), fin: ppV_('mct-fin'),
+    total: [...document.querySelectorAll('.mct-valor-valla')].reduce((a, i) => a + (Number(mctMensualDe_(i)) || 0), 0) * (calcularMesesMulti() || 0) }));
 }
 
 function handleMultiPdf(event) {
@@ -9699,6 +10199,8 @@ async function confirmarMultiContratacion() {
     showToast('❌ Hay valores por debajo del mínimo permitido', 'error');
     return;
   }
+  const ppErrM = ppErrorPago_('mct');
+  if (ppErrM) { showToast('❌ ' + ppErrM, 'error'); return; }
   const cliente = document.getElementById('mct-cliente').value.trim();
   const ejecutiva = document.getElementById('mct-ejecutiva').value;
   const codigos = [...selectedVallas];
@@ -9729,6 +10231,7 @@ async function confirmarMultiContratacion() {
         action: 'contratarMultiple',
         codigos, cliente, ejecutiva, inicio, fin, periodo,
         agenciaContratante: agencia, comisionAgencia: comision, valoresPorCodigo,
+        prepagoId: ppElegido_('mct'),
         sumaMensual: sumaMensual, valorTotalMulti: _mctModoValor === 'PERIODO' ? [...document.querySelectorAll('.mct-valor-valla')].reduce((a, i) => a + (parseFloat(i.value) || 0), 0) : sumaMensual * (calcularMesesMulti() || 0),
         pdfBase64: _multiPdfBase64,
         pdfNombre: _multiPdfFile ? _multiPdfFile.name : 'orden.pdf'
@@ -10285,6 +10788,7 @@ function openModalContratar(codigo) {
         </div>
       </div>
 
+      ${ppBloqueHTML_('ct')}
       <div class="pdf-upload-area" id="pdfUploadArea" onclick="document.getElementById('pdfFileInput').click()">
         <div class="pdf-icon">📎</div>
         <p><strong>Click para subir la Orden de Contratación</strong></p>
@@ -10300,6 +10804,7 @@ function openModalContratar(codigo) {
 
   document.getElementById('modalOverlay').classList.add('open');
   setTimeout(function(){ autoSetEjecutiva('ct-ejecutiva'); }, 50);
+  ppRegistrar_('ct', () => ({ cliente: ppV_('ct-cliente'), tipo: 'VALLA', inicio: ppV_('ct-inicio'), fin: ppV_('ct-fin'), total: ppNumTxt_(ppV_('ct-valor-total')) }));
 }
 
 function handlePdfUpload(event, codigo) {
@@ -10551,6 +11056,7 @@ function openModalRenovar(codigo) {
           <input type="text" id="rn-comision-manual" placeholder="Ej: 12%" style="display:none;margin-top:6px" oninput="rnActualizar()">
         </div>
       </div>
+      ${ppBloqueHTML_('rn')}
       <div class="pdf-upload-area" id="rnPdfArea" onclick="document.getElementById('rnPdfInput').click()">
         <div class="pdf-icon">📎</div><p><strong>Click para subir la Orden de Renovación</strong></p><p>${nxPdfTexto_()}</p>
         <div class="pdf-name" id="rnPdfNombre"></div>
@@ -10560,6 +11066,19 @@ function openModalRenovar(codigo) {
     </div>`;
   document.getElementById('modalOverlay').classList.add('open');
   rnActualizar();
+  ppRegistrar_('rn', () => {
+    const base = DATA.find(x => x.codigo === _rnCodigoBase) || {};
+    const fin = ppV_('rn-fin');
+    let total = 0, inicio = '';
+    rnSeleccion_().forEach(c => {
+      const v = DATA.find(x => x.codigo === c); if (!v) return;
+      const ini = rnSumarDia_(v.termino);
+      if (!inicio || ini < inicio) inicio = ini;
+      const val = parseFloat(document.querySelector('.rn-valor[data-codigo="' + c + '"]')?.value) || 0;
+      total += val * ppMeses30_(ini, fin);
+    });
+    return { cliente: base.cliente || '', tipo: 'VALLA', inicio, fin, total };
+  });
 }
 function rnPdf(ev) {
   const f = ev.target.files[0];
@@ -10623,6 +11142,8 @@ async function confirmarRenovacion() {
   const artePorCodigo = {};
   const faltanArte = codigos.filter(c => { artePorCodigo[c] = _rnArte[c]; return _rnArte[c] !== 'NUEVO' && _rnArte[c] !== 'MISMO'; });
   if (faltanArte.length) { showToast('Elige si cambia el arte en: ' + faltanArte.join(', '), 'info'); rnActualizar(); return; }
+  const ppErrR = ppErrorPago_('rn');
+  if (ppErrR) { showToast('❌ ' + ppErrR, 'error'); return; }
   const valoresPorCodigo = {};
   document.querySelectorAll('.rn-valor').forEach(i => { if (codigos.includes(i.dataset.codigo)) valoresPorCodigo[i.dataset.codigo] = parseFloat(i.value) || ''; });
   if (!(await visConfirmar_(codigos))) return;
@@ -10632,6 +11153,7 @@ async function confirmarRenovacion() {
     const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify({
       action: 'contratar', renovacion: true,
       codigos, cliente: base.cliente, ejecutiva: base.ejecutiva, fin, valoresPorCodigo, artePorCodigo,
+      prepagoId: ppElegido_('rn'),
       agenciaContratante: document.getElementById('rn-agencia').value.trim(), comisionAgencia: rnComision_(),
       pdfBase64: _rnPdfBase64, pdfNombre: _rnPdfFile ? _rnPdfFile.name : 'orden_renovacion.pdf'
     }) });
@@ -10707,6 +11229,8 @@ async function confirmarContratacion(codigo) {
     showToast('❌ El valor ingresado es menor al permitido', 'error');
     return;
   }
+  const ppErr = ppErrorPago_('ct');
+  if (ppErr) { showToast('❌ ' + ppErr, 'error'); return; }
 
   if (!(await visConfirmar_([codigo]))) return;
   const btn = document.getElementById('btnContratar');
@@ -10725,6 +11249,7 @@ async function confirmarContratacion(codigo) {
         action: 'contratar',
         codigo, cliente, ejecutiva, inicio, fin, valor, periodo, valorTotal, fotoUrl,
         agenciaContratante: agencia, comisionAgencia: comision,
+        prepagoId: ppElegido_('ct'),
         pdfBase64: _pdfBase64,
         pdfNombre: _pdfFile ? _pdfFile.name : 'orden.pdf'
       })
@@ -10743,7 +11268,7 @@ async function confirmarContratacion(codigo) {
     if (json.avisoCorreo) {
       showToast('✅ Valla contratada — ⚠️ ' + json.avisoCorreo, 'info');
     } else {
-      showToast('✅ Valla contratada — email enviado a administración', 'success');
+      showToast('✅ Valla contratada — email enviado a administración' + ppAvisoOk_(json), 'success');
     }
     mostrarCelebracionZaza('contratacion', '¡Valla contratada!', json.avisoCorreo ? 'Se guardó bien, pero el correo de confirmación falló.' : 'Se envió el email a administración.', [
       { label: 'Código', value: codigo },
@@ -12013,44 +12538,41 @@ let BLOCK_HOURS = (window.NX_REGLAS_PUB && window.NX_REGLAS_PUB.reservaHoras) ||
  */
 // 'desde' (opcional): fecha/hora en que EMPIEZA la reserva; si no se da, es ahora.
 function fechaLocalISO_() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+// (2026-12-18) Feriados nacionales de Ecuador (día de descanso real, ya con traslados): no cuentan para la reserva,
+// igual que sábado y domingo. Tienen que ser IGUALES a NX_FERIADOS en el Code.
+const NX_FERIADOS = [
+  '2026-12-25',                 // Navidad 2026 (viernes)
+  '2027-01-01',                 // Año Nuevo
+  '2027-02-08', '2027-02-09',   // Carnaval
+  '2027-03-26',                 // Viernes Santo
+  '2027-04-30',                 // Día del Trabajo (1-may cae sábado, se descansa el viernes 30)
+  '2027-05-24',                 // Batalla de Pichincha
+  '2027-08-09',                 // Primer Grito (10-ago, se descansa el lunes 9)
+  '2027-10-08',                 // Independencia de Guayaquil (9-oct cae sábado, se descansa el viernes 8)
+  '2027-11-01',                 // Independencia de Cuenca (3-nov, se descansa el lunes 1)
+  '2027-11-02'                  // Día de Difuntos
+  // Navidad 2027 cae sábado: ya no cuenta por ser fin de semana.
+];
+function esDiaNoHabil_(f) {
+  const dia = f.getDay();
+  if (dia === 6 || dia === 0) return true;
+  const iso = f.getFullYear() + '-' + String(f.getMonth() + 1).padStart(2, '0') + '-' + String(f.getDate()).padStart(2, '0');
+  return NX_FERIADOS.indexOf(iso) >= 0;
+}
+// Sábado, domingo o feriado → siguiente día hábil a las 08:00
+function aDiaHabil8_(f) {
+  let saltos = 0;
+  while (esDiaNoHabil_(f) && saltos < 30) { f.setDate(f.getDate() + 1); f.setHours(8, 0, 0, 0); saltos++; }
+}
 function calcularExpiraLaboral(horasLaborales, desde) {
   let fecha = desde ? new Date(desde) : new Date();
-
-  // Si hoy es sábado o domingo, arrancar desde el lunes 08:00
-  const diaSemana = fecha.getDay(); // 0=Dom, 1=Lun ... 6=Sáb
-  if (diaSemana === 6) {
-    // Sábado → avanzar 2 días al lunes
-    fecha.setDate(fecha.getDate() + 2);
-    fecha.setHours(8, 0, 0, 0);
-  } else if (diaSemana === 0) {
-    // Domingo → avanzar 1 día al lunes
-    fecha.setDate(fecha.getDate() + 1);
-    fecha.setHours(8, 0, 0, 0);
-  }
-
+  aDiaHabil8_(fecha);
   let horasRestantes = horasLaborales;
-
   while (horasRestantes > 0) {
-    const dia = fecha.getDay();
-    if (dia === 6 || dia === 0) {
-      // Fin de semana: saltar al lunes 08:00
-      const diasSaltar = dia === 6 ? 2 : 1;
-      fecha.setDate(fecha.getDate() + diasSaltar);
-      fecha.setHours(8, 0, 0, 0);
-    } else {
-      // Día laboral: avanzar 1 hora
-      fecha.setTime(fecha.getTime() + 3600000);
-      horasRestantes--;
-      // Si tras avanzar llegamos a fin de semana, saltar
-      const nuevoDia = fecha.getDay();
-      if (nuevoDia === 6 || nuevoDia === 0) {
-        const diasSaltar = nuevoDia === 6 ? 2 : 1;
-        fecha.setDate(fecha.getDate() + diasSaltar);
-        fecha.setHours(8, 0, 0, 0);
-      }
-    }
+    fecha.setTime(fecha.getTime() + 3600000);
+    horasRestantes--;
+    aDiaHabil8_(fecha);
   }
-
   return fecha.toISOString();
 }
 
@@ -13591,6 +14113,7 @@ function openModalMultiContratoLED() {
         </div>
         <div class="form-group"><label>Link VNNOX</label><input type="text" class="lm-mat-link" data-n="${n}" placeholder="(opcional)"></div>
       </div>`).join('')}
+      ${ppBloqueHTML_('lm')}
       <div class="pdf-upload-area" id="lmPdfArea" onclick="document.getElementById('lmPdfInput').click()">
         📎 <span id="lmPdfNombre">${nxPdfOpcional_() ? 'Click para subir la Orden de Contratación (opcional para admin)' : 'Click para subir la Orden de Contratación (PDF, obligatorio)'}</span>
       </div>
@@ -13599,6 +14122,9 @@ function openModalMultiContratoLED() {
     </div>`;
   document.getElementById('modalOverlay').classList.add('open');
   setTimeout(function () { autoSetEjecutiva('lm-ejecutiva'); checkLEDMultiForm(); }, 50);
+  ppRegistrar_('lm', () => ({ cliente: ppV_('lm-cliente'), tipo: 'LED', inicio: ppV_('lm-inicio'), fin: ppV_('lm-fin'),
+    total: [...document.querySelectorAll('.lm-valor')].reduce((a, i) => a + (parseFloat(i.value) || 0), 0) * ((ledMultiMeses_() || {}).meses || 0),
+    desactivado: _lmTipo !== 'PAGADA' }));
 }
 let _lmTipo = 'PAGADA';
 // Pagada | Bonificada: en bonificada el valor de cada pantalla es solo de REFERENCIA (valor de lista), no se pide agencia/comisión y
@@ -13746,6 +14272,8 @@ async function confirmarContratoLEDMulti() {
     return { playerId: x.playerId, nombrePantalla: x.el.codigo + ' — ' + x.playerId, valorMensual: _lmTipo === 'BONIFICADA' ? 0 : val, valorLista: _lmTipo === 'BONIFICADA' ? val : 0 };
   });
   const esBon = _lmTipo === 'BONIFICADA', esCanje = _lmTipo === 'CANJE';
+  const ppErrLM = (esBon || esCanje) ? '' : ppErrorPago_('lm');
+  if (ppErrLM) { showToast('❌ ' + ppErrLM, 'error'); return; }
   if (esCanje) { const errC = lmCanjeActualizar_(); if (errC) { showToast('❌ ' + errC, 'error'); return; } pantallas.forEach(p => { p.valorMensual = 0; p.valorLista = 0; }); }
   const materiales = [1, 2].map(n => ({
     nombre: (document.querySelector('.lm-mat-nombre[data-n="' + n + '"]')?.value || '').trim(),
@@ -13762,6 +14290,7 @@ async function confirmarContratoLEDMulti() {
       action: 'registrarContratoLEDMultiple', pantallas, materiales, cliente, ejecutiva, inicio, fin,
       spots: document.getElementById('lm-spots').value,
       tipo: esCanje ? 'CANJE' : (esBon ? 'BONIFICADA' : 'PAGADA'),
+      prepagoId: (esBon || esCanje) ? '' : ppElegido_('lm'),
       marca: esCanje ? (document.getElementById('lm-canje-marca')?.value || '').trim().toUpperCase() : '',
       motivoBonif: esBon ? document.getElementById('lm-bonif-motivo').value : '', detalleBonif: esBon ? document.getElementById('lm-bonif-detalle').value.trim() : '',
       refCompra: esBon ? (document.getElementById('lm-bonif-ref')?.value || '').trim() : '',
@@ -14548,6 +15077,7 @@ function openModalNuevoContratoLED(prePlayerId, prePlayerName) {
         <input type="text" id="led-contratadopor-manual" placeholder="Especificar" style="display:none;margin-top:6px" oninput="checkLEDForm()">
       </div>
       </div>
+      ${ppBloqueHTML_('led')}
       <div class="pdf-upload-area" id="ledPdfUploadArea" onclick="document.getElementById('ledPdfFileInput').click()">
         📎 <span id="ledPdfFileName">${nxPdfOpcional_() ? 'Click para subir la Orden de Contratación (opcional para admin)' : 'Click para subir la Orden de Contratación (PDF, obligatorio)'}</span>
       </div>
@@ -14556,6 +15086,7 @@ function openModalNuevoContratoLED(prePlayerId, prePlayerName) {
     </div>`;
   _ledPdfBase64 = null; _ledPdfFile = null; _ledTipo = 'PAGADA';
   document.getElementById('modalOverlay').classList.add('open');
+  ppRegistrar_('led', () => ({ cliente: ppV_('led-cliente'), tipo: 'LED', inicio: ppV_('led-inicio'), fin: ppV_('led-fin'), total: ppNumTxt_(ppV_('led-total')), desactivado: _ledTipo !== 'PAGADA' }));
   if (prePlayerId) {
     document.getElementById('led-player').value = prePlayerId;
     autoSetEjecutiva('led-ejecutiva');
@@ -14721,6 +15252,8 @@ async function confirmarContratoLED() {
     showToast('❌ La fecha fin debe ser posterior a la fecha de inicio', 'error');
     return;
   }
+  const ppErrL = ppErrorPago_('led');
+  if (ppErrL) { showToast('❌ ' + ppErrL, 'error'); return; }
   const valor15 = '', valor7 = '', valor1 = '';
 
   const btn = document.getElementById('btnLEDConfirmar');
@@ -14731,12 +15264,13 @@ async function confirmarContratoLED() {
       action:'registrarContratoLED', playerId, nombrePantalla, ciudad, cliente, ejecutiva,
       spots, periodo, inicio, fin, valorMensual, valorTotal, programaVNNOX,
       agenciaContratante, comisionAgencia, contratadoPor, valor15, valor7, valor1,
+      prepagoId: ppElegido_('led'),
       pdfBase64: _ledPdfBase64, pdfNombre: _ledPdfFile ? _ledPdfFile.name : 'orden.pdf',
       solicitante: _usuarioActual
     })});
     const json = await res.json();
     if (json.error) throw new Error(json.error);
-    showToast('✅ Contrato LED registrado', 'success');
+    showToast('✅ Contrato LED registrado' + ppAvisoOk_(json), 'success');
     closeModal();
     renderLED(document.getElementById('mainContent'));
   } catch(e) {
