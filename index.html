@@ -611,6 +611,7 @@
     <div id="bellWrap" style="position:relative;display:none">
       <button id="bellBtn" onclick="campanaAbrir()" title="Pendientes por autorizar y novedades" aria-label="Avisos" style="background:transparent;border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:14px;padding:3px 9px;cursor:pointer;position:relative">🔔<span id="bellBadge" style="display:none;position:absolute;top:-7px;right:-7px;min-width:17px;height:17px;line-height:17px;border-radius:9px;background:#ef4444;color:#fff;font-size:10px;font-weight:800;text-align:center;padding:0 4px"></span></button>
     </div>
+    <button id="iaFabBtn" onclick="iaToggleChat()" title="Asistente de estrategia (IA)" aria-label="Asistente de IA" style="display:none;background:transparent;border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:14px;padding:3px 9px;cursor:pointer">🤖</button>
     <div class="user-badge" id="userBadge" onclick="cerrarSesion()" title="Click para cerrar sesión">
       <span id="userBadgeName">–</span>
       <span style="font-size:10px;opacity:.6">✕ salir</span>
@@ -711,13 +712,10 @@
   <button id="floatBtnContratar" class="floating-contratar" style="background:#3b82f6;color:#fff" onclick="openModalMultiContratar()">⚡ Contratar seleccionadas (<span id="selectedCountC">0</span>)</button>
 </div>
 
-<!-- Asistente IA — botón flotante tipo chatbot, disponible en
-     cualquier pestaña (no es una pestaña más, es un widget encima de
-     todo). Antes de iniciar sesión queda tapado por #loginOverlay
-     (z-index más alto), así que no aparece hasta loguearse. -->
-<button id="iaFabBtn" onclick="iaToggleChat()" title="Asistente de estrategia" style="position:fixed;bottom:24px;right:24px;width:56px;height:56px;border-radius:50%;background:var(--accent);border:none;color:#1a1a1a;font-size:24px;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.45);z-index:1000;display:flex;align-items:center;justify-content:center">🤖</button>
+<!-- Asistente IA — se abre desde el botón 🤖 de la barra de arriba, junto a
+     la campana (antes flotaba abajo a la derecha y tapaba los totales). -->
 
-<div id="iaPanel" style="display:none;flex-direction:column;position:fixed;bottom:92px;right:24px;width:360px;max-width:calc(100vw - 32px);height:520px;max-height:70vh;background:var(--surface2);border:1px solid var(--border);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.55);z-index:1000;overflow:hidden">
+<div id="iaPanel" style="display:none;flex-direction:column;position:fixed;top:72px;right:16px;width:360px;max-width:calc(100vw - 32px);height:520px;max-height:calc(100vh - 96px);background:var(--surface2);border:1px solid var(--border);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.55);z-index:1000;overflow:hidden">
   <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0">
     <div>
       <div style="font-size:12.5px;font-weight:800;color:var(--text)">🤖 Asistente de estrategia</div>
@@ -1640,13 +1638,13 @@ function aplicarPermisoInstalaciones() {
 // grupo (2026-09-15, tras probar que la clave de Gemini aguanta varias
 // preguntas a la vez sin problema). El gate real está también en el
 // backend (iaConsultar tiene la misma lista) — esto solo decide si el
-// botón flotante se muestra en pantalla.
+// botón 🤖 de la barra de arriba se muestra.
 const IA_USUARIOS_AUTORIZADOS = new Set(['JORGE', 'VERONICA TERAN', 'RICARDO', 'LORENA', 'ZULIA', 'SASKYA', 'SHAYRA']);
 function aplicarPermisoAsistente() {
   const tieneAcceso = IA_USUARIOS_AUTORIZADOS.has((_usuarioActual || '').toUpperCase());
   const btn = document.getElementById('iaFabBtn');
   const panel = document.getElementById('iaPanel');
-  if (btn) btn.style.display = tieneAcceso ? 'flex' : 'none';
+  if (btn) btn.style.display = tieneAcceso ? 'inline-block' : 'none';
   if (!tieneAcceso && panel) { panel.style.display = 'none'; iaChatAbierto = false; }
 }
 
@@ -4519,9 +4517,28 @@ function insToggleEditar(id) {
   if (btn) btn.textContent = abierto ? '✏️ Corregir fecha' : '✕ Cancelar';
 }
 
+// (2026-12-14) El mes vive en la barra de filtros de arriba (antes había otro selector abajo).
+// Solo acota las certificadas y continuidades, por fecha de certificación. '' = todos los meses.
+// Al buscar por código se ignora: lo buscado sale sea del mes que sea.
+function insMesActual_() { return new Date().toISOString().slice(0, 7); }
+function insMesAplicado_() { return insFiltro.elemento.trim() ? '' : insMesFiltro; }
+function insNombreMes_(m) {
+  const n = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+  return (n[Number(m.slice(5, 7)) - 1] || m) + ' ' + m.slice(0, 4);
+}
+function insSelectMesHTML_() {
+  const buscando = !!insFiltro.elemento.trim();
+  const meses = new Set([insMesActual_()]);
+  if (insMesFiltro) meses.add(insMesFiltro);
+  insDataCache.forEach(function (r) { const m = String(r.fechaCertificacion || '').slice(0, 7); if (/^\d{4}-\d{2}$/.test(m)) meses.add(m); });
+  return '<select id="insFiltroMes" onchange="insCambiarMes(this.value)"' + (buscando ? ' disabled' : '') + ' title="' + (buscando ? 'Mientras buscas por código se muestran todos los meses' : 'Mes en que se certificó. Las pendientes salen siempre, de cualquier mes') + '" style="background:var(--surface);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:9px 10px;font-size:12.5px;font-family:inherit;min-width:150px' + (buscando ? ';opacity:.6' : '') + '">' +
+    '<option value="">Certificadas: todos los meses</option>' +
+    Array.from(meses).sort().reverse().map(function (m) { return '<option value="' + m + '" ' + (!buscando && insMesFiltro === m ? 'selected' : '') + '>Certificadas: ' + insNombreMes_(m) + '</option>'; }).join('') +
+  '</select>';
+}
+
 function insCambiarMes(valor) {
-  if (!valor) return;
-  insMesFiltro = valor;
+  insMesFiltro = valor || '';
   insRenderLista();
 }
 
@@ -4571,6 +4588,7 @@ function insCambiarFiltro(campo, valor) {
 
 function insLimpiarFiltros() {
   insFiltro = { estado: '', elemento: '', tipo: '', cliente: '', ciudad: '' };
+  insMesFiltro = insMesActual_();
   insRenderLista();
 }
 
@@ -4593,7 +4611,7 @@ function insSelectEstadoHTML_() {
 // entrada principal para encontrar algo entre decenas de contratos,
 // tiene que notarse de inmediato al abrir la pestaña.
 function insBarraFiltrosHTML_() {
-  const hayFiltro = insFiltro.estado || insFiltro.elemento || insFiltro.tipo || insFiltro.cliente || insFiltro.ciudad;
+  const hayFiltro = insFiltro.estado || insFiltro.elemento || insFiltro.tipo || insFiltro.cliente || insFiltro.ciudad || insMesFiltro !== insMesActual_();
   return '<div style="margin-bottom:16px;padding:14px;background:var(--surface2);border:2px solid var(--accent);border-radius:12px">' +
     '<div style="font-size:10px;color:var(--accent);font-weight:900;letter-spacing:.4px;margin-bottom:8px">🔎 BUSCAR Y FILTRAR</div>' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
@@ -4602,6 +4620,7 @@ function insBarraFiltrosHTML_() {
       insSelectFiltroHTML_('tipo', 'Tipo') +
       insSelectFiltroHTML_('cliente', 'Cliente') +
       insSelectFiltroHTML_('ciudad', 'Ciudad') +
+      (insFiltro.estado !== 'PENDIENTE' ? insSelectMesHTML_() : '') +
       (hayFiltro ? '<button onclick="insLimpiarFiltros()" style="background:transparent;border:1px dashed var(--border);border-radius:8px;color:var(--muted);font-size:11.5px;padding:9px 12px;cursor:pointer">✕ Limpiar</button>' : '') +
     '</div>' +
   '</div>';
@@ -4637,8 +4656,10 @@ function insRenderLista() {
   const board = document.getElementById('insBoard');
   if (!board) return;
   const pendientes = insDataCache.filter(function (r) { return r.estado === 'PENDIENTE' && insCumpleFiltro(r); });
+  const mesAplicado = insMesAplicado_();
+  const hayBusqueda = insFiltro.elemento.trim() || insFiltro.tipo || insFiltro.cliente || insFiltro.ciudad;
   const certificadasMes = insDataCache.filter(function (r) {
-      return (r.estado === 'CERTIFICADO' || r.estado === 'CONTINUIDAD') && String(r.fechaCertificacion || '').slice(0, 7) === insMesFiltro && insCumpleFiltro(r);
+      return (r.estado === 'CERTIFICADO' || r.estado === 'CONTINUIDAD') && (!mesAplicado || String(r.fechaCertificacion || '').slice(0, 7) === mesAplicado) && insCumpleFiltro(r);
     })
     .sort((a,b) => new Date(b.fechaCertificacion) - new Date(a.fechaCertificacion));
 
@@ -4653,17 +4674,13 @@ function insRenderLista() {
     insBarraSeleccionHTML_() +
     (mostrarPendientes ?
       '<div style="font-size:12.5px;font-weight:800;color:var(--text);margin-bottom:8px;display:flex;align-items:center;gap:7px">⏳ Pendientes de certificar<span style="background:var(--surface2);color:var(--muted);border-radius:20px;padding:1px 9px;font-size:10px;font-weight:700">' + pendientes.length + '</span></div>' +
-      (pendientes.length ? pendientes.map(insCardPendiente).join('') : '<div class="empty" style="padding:20px"><p>Nada pendiente por certificar 🎉</p></div>')
+      (pendientes.length ? pendientes.map(insCardPendiente).join('') : '<div class="empty" style="padding:20px"><p>' + (hayBusqueda ? 'Ninguna pendiente con esta búsqueda' : 'Nada pendiente por certificar 🎉') + '</p></div>')
     : '') +
     (mostrarCertificadas ?
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:20px 0 8px;flex-wrap:wrap">' +
         '<div style="font-size:12.5px;font-weight:800;color:var(--text);display:flex;align-items:center;gap:7px">✅ Certificadas y continuidades<span style="background:var(--surface2);color:var(--muted);border-radius:20px;padding:1px 9px;font-size:10px;font-weight:700">' + certificadasMes.length + '</span></div>' +
-        '<div style="display:flex;align-items:center;gap:8px">' +
-          '<label style="font-size:10px;color:var(--muted);font-weight:700">MES</label>' +
-          '<input type="month" value="' + insMesFiltro + '" onchange="insCambiarMes(this.value)" style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:6px 8px;font-size:12px;font-family:inherit">' +
-        '</div>' +
       '</div>' +
-      (certificadasMes.length ? certificadasMes.map(function (r) { return r.estado === 'CONTINUIDAD' ? insCardContinuidad(r) : insCardCertificada(r); }).join('') : '<div class="empty" style="padding:20px"><p>Ninguna certificación este mes</p></div>')
+      (certificadasMes.length ? certificadasMes.map(function (r) { return r.estado === 'CONTINUIDAD' ? insCardContinuidad(r) : insCardCertificada(r); }).join('') : '<div class="empty" style="padding:20px"><p>' + (mesAplicado ? 'Ninguna certificación en ' + insNombreMes_(mesAplicado) + (hayBusqueda ? ' con esta búsqueda. Prueba con «todos los meses» arriba.' : '') : 'Ninguna certificación con esta búsqueda') + '</p></div>')
     : '');
 }
 
@@ -7804,6 +7821,23 @@ async function carImportar_() {
   } catch (e) { showToast('❌ ' + e.message, 'error'); }
 }
 
+// (2026-12-18) Reserva que ya venció pero la revisión automática (cada 5 min) todavía no la procesó:
+// antes la tarjeta quedaba sin contador y sin explicación. Ahora dice a qué hora venció y qué sigue.
+function resVencidaHTML_(v) {
+  if (!v || v.estado !== 'RESERVADA') return '';
+  const raw = v.bloqueo_vencio || ((v.bloqueo_expira && new Date(v.bloqueo_expira) <= new Date()) ? v.bloqueo_expira : '');
+  if (!raw) return '';
+  const d = new Date(raw);
+  if (isNaN(d.getTime())) return '';
+  const hoy = new Date();
+  const mismoDia = d.toDateString() === hoy.toDateString();
+  const hora = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  const meses = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+  const cuando = mismoDia ? hora : d.getDate() + '-' + meses[d.getMonth()] + ' ' + hora;
+  const sigue = esc(v.reserva2_cliente) ? 'pasa a ' + esc(v.reserva2_cliente) + ' en minutos' : 'se libera en minutos';
+  return '<div class="countdown" title="La revisión automática corre cada 5 minutos" style="color:#f59e0b;background:rgba(245,158,11,.1);border-color:rgba(245,158,11,.3)">⏳ Venció ' + cuando + ' · ' + sigue + '</div>';
+}
+
 function renderCard(v) {
   const fotoCard = cldOptimizar(localStorage.getItem('zz_foto_' + v.codigo) || v.foto, 500);
   const fotoPosCard = localStorage.getItem('zz_fotopos_' + v.codigo) || 'center';
@@ -7847,7 +7881,7 @@ function renderCard(v) {
         '<button class="contratar-btn" onclick="event.stopPropagation();openModalContratar(\'' + v.codigo + '\')">⚡ Contratación Inmediata</button>'
     : (v.estado === 'RESERVADA' && bloqueo
         ? '<div class="countdown" data-countdown="' + bloqueo.expira + '" data-codigo="' + v.codigo + '">🔒 calculando...</div>'
-        : '');
+        : resVencidaHTML_(v));
   const isDisp = v.estado === 'DISPONIBLE' || v.estado === 'RESERVADA';
   const isSelected = selectedVallas.has(v.codigo);
   const isSelectedInv = selectedInv.has(v.codigo);
@@ -14828,6 +14862,14 @@ function iaToggleChat() {
   if (!panel) return;
   iaChatAbierto = !iaChatAbierto;
   panel.style.display = iaChatAbierto ? 'flex' : 'none';
+  const btn = document.getElementById('iaFabBtn');
+  if (btn) {
+    btn.style.borderColor = iaChatAbierto ? 'var(--accent)' : 'var(--border)';
+    // Justo debajo del botón, mida lo que mida la barra (en celular ocupa varias líneas)
+    const y = Math.max(8, Math.min(btn.getBoundingClientRect().bottom + 10, window.innerHeight - 340));
+    panel.style.top = y + 'px';
+    panel.style.maxHeight = 'calc(100vh - ' + (y + 16) + 'px)';
+  }
   if (iaChatAbierto) {
     if (!iaMensajes.length) {
       iaMensajes.push({ rol: 'ia', texto: '¡Hola! Pregúntame por estrategias o qué ubicaciones recomendaría para un cliente — respondo según el inventario disponible ahora mismo.' });
@@ -14838,6 +14880,8 @@ function iaToggleChat() {
     if (inp) inp.focus();
   }
 }
+
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && iaChatAbierto) iaToggleChat(); });
 
 function iaPintarMensaje_(m) {
   const log = document.getElementById('iaChatLog');
