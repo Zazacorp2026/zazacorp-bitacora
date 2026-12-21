@@ -1702,11 +1702,11 @@ function cbPintar_() {
   const d = _cb.data, pend = d.clientes.filter(cbPorDefinir_).length;
   let h = '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px"><div style="flex:1;min-width:240px"><div style="font-size:15px;font-weight:800">🧾 Plazos y cobros</div>' +
     '<div style="font-size:12px;color:var(--muted)">Cuántos días tiene cada cliente para pagar. El resultado se ve en Wallet → Cobranza.</div></div></div>';
-  h += '<div style="' + PP_CARD + ';display:flex;flex-wrap:wrap;gap:12px;align-items:center"><div style="flex:1;min-width:240px"><div style="font-weight:700;font-size:13px">Reporte de cobros de SAP</div>' +
-    '<div style="font-size:12px;color:var(--muted);margin-top:3px">' + (d.corte ? 'Cobros hasta el <b style="color:var(--text)">' + ppFechaCorta_(d.corte) + '</b> · ' + d.facturas.toLocaleString('es-EC') + ' facturas' : 'Todavía no has subido ninguno.') + ' Se cruza por número de factura; tiene que ser el mismo formato de siempre.</div></div>' +
+  h += '<div style="' + PP_CARD + ';display:flex;flex-wrap:wrap;gap:12px;align-items:center"><div style="flex:1;min-width:240px"><div style="font-weight:700;font-size:13px">Reportes de SAP</div>' +
+    '<div style="font-size:12px;color:var(--muted);margin-top:3px">' + (d.corte ? 'Cobros hasta el <b style="color:var(--text)">' + ppFechaCorta_(d.corte) + '</b> · ' + d.facturas.toLocaleString('es-EC') + ' facturas' : 'Cobros: todavía no has subido ninguno.') + '<br>' + (d.corteAb ? 'Partidas abiertas al <b style="color:var(--text)">' + ppFechaCorta_(d.corteAb) + '</b> · ' + d.abiertas.toLocaleString('es-EC') + ' facturas sin pagar' : 'Partidas abiertas: todavía no has subido ninguna.') + '<br>Sube cualquiera de los dos con el mismo botón: Nexus reconoce cuál es y cruza por número de factura.</div></div>' +
     '<input type="file" id="cbArchivo" accept=".xlsx,.xls" style="display:none" onchange="cbArchivo_(event)">' +
     '<button onclick="document.getElementById(\'cbArchivo\').click()" style="' + PP_BTN_PRI + '"' + (_cb.subiendo ? ' disabled' : '') + '>' + (_cb.subiendo ? '⏳ ' + esc(_cb.subiendo) : '⬆ Subir reporte') + '</button></div>';
-  h += '<div style="' + PP_CARD + ';display:flex;flex-wrap:wrap;gap:18px;align-items:center"><label style="font-size:13px;display:flex;align-items:center;gap:8px">Días de gracia para comisionar <input type="number" min="0" max="365" step="1" value="' + esc(_cb.gracia) + '" oninput="_cb.gracia=this.value.trim();cbTocar_()" style="' + PP_INP + ';width:80px"></label>' +
+  h += '<div style="' + PP_CARD + ';display:flex;flex-wrap:wrap;gap:18px;align-items:center"><label style="font-size:13px;display:flex;align-items:center;gap:8px">Días de gracia extra <input type="number" min="0" max="365" step="1" value="' + esc(_cb.gracia) + '" oninput="_cb.gracia=this.value.trim();cbTocar_()" style="' + PP_INP + ';width:80px"></label><span style="font-size:12px;color:var(--muted);flex:1;min-width:220px">Se suman al plazo normal de cada cliente o agencia. Ejemplo: plazo de 60 + ' + esc(_cb.gracia) + ' de gracia = comisiona si paga hasta el día ' + (60 + (Number(_cb.gracia) || 0)) + '.</span>' +
     '<label style="font-size:13px;display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox"' + (_cb.visible ? ' checked' : '') + ' onchange="_cb.visible=this.checked;cbTocar_()"> Las ejecutivas con Wallet ven su Cobranza</label></div>';
   const q = ppNormFront_(_cb.buscar);
   const lista = d.clientes.map((c, i) => ({ c, i })).filter(x => (!q || ppNormFront_(x.c.cliente).includes(q)) && (!_cb.soloPend || cbPorDefinir_(x.c)))
@@ -1715,7 +1715,7 @@ function cbPintar_() {
   h += '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px"><input id="cbBuscar" value="' + esc(_cb.buscar) + '" placeholder="Buscar cliente" oninput="_cb.buscar=this.value;cfgPintar_();const e=document.getElementById(\'cbBuscar\');e.focus();e.setSelectionRange(e.value.length,e.value.length)" style="' + PP_INP + ';width:240px">' +
     '<button onclick="_cb.soloPend=!_cb.soloPend;cfgPintar_()" style="' + PP_BTN + (_cb.soloPend ? ';border-color:var(--accent);color:var(--accent)' : '') + '">Por definir (' + pend + ')</button>' +
     '<button id="cbGuardarBtn" onclick="cbGuardar_()" style="' + PP_BTN_PRI + ';margin-left:auto' + (cbHayCambios_() ? '' : ';display:none') + '">Guardar cambios</button></div>';
-  h += '<div style="' + PP_CARD + ';padding:4px 6px;overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr>' + ['Cliente o agencia', 'Ejecutivas', 'Facturas desde ago', 'Plazo en SAP', 'Tu plazo (días)', ''].map(t => '<th style="' + PP_TH + '">' + t + '</th>').join('') + '</tr></thead><tbody>' +
+  h += '<div style="' + PP_CARD + ';padding:4px 6px;overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr>' + ['Cliente o agencia', 'Ejecutivas', 'Facturas desde ene', 'Plazo en SAP', 'Tu plazo (días)', ''].map(t => '<th style="' + PP_TH + '">' + t + '</th>').join('') + '</tr></thead><tbody>' +
     (lista.map(({ c, i }) => {
       const v = _cb.cambios[c.clave] !== undefined ? _cb.cambios[c.clave] : (c.plazo == null ? '' : c.plazo);
       const varios = c.sapVarios.length > 1 ? ' <span style="color:var(--muted);font-size:11px">(también ' + c.sapVarios.filter(x => x !== c.sap).join(', ') + ')</span>' : '';
@@ -1723,7 +1723,7 @@ function cbPintar_() {
         '<td style="' + PP_TD + '">' + (c.sap == null ? '—' : c.sap + ' días') + varios + '</td><td style="' + PP_TD + '"><input type="number" min="0" max="365" step="1" value="' + esc(String(v)) + '" placeholder="' + (c.sap ? 'el de SAP' : 'escribe') + '" oninput="cbSetPlazo_(' + i + ',this.value)" style="' + PP_INP + ';width:110px"></td>' +
         '<td style="' + PP_TD + '">' + (cbPorDefinir_(c) ? ppPill_('Por definir', 'yellow') : v !== '' ? ppPill_('Fijado por ti', 'blue') : '') + '</td></tr>';
     }).join('') || '<tr><td colspan="6" style="' + PP_TD + ';text-align:center;color:var(--muted)">Nada con este filtro</td></tr>') + '</tbody></table></div>' +
-    '<div style="font-size:11px;color:var(--muted)">Vacío = se usa el vencimiento que trae SAP en cada factura. Si escribes un plazo, vale para todas las facturas de ese cliente desde agosto.</div>';
+    '<div style="font-size:11px;color:var(--muted)">Vacío = se usa el vencimiento que trae SAP en cada factura. Si escribes un plazo, vale para todas las facturas de ese cliente.</div>';
   return h;
 }
 function ppNormFront_(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim(); }
@@ -1745,7 +1745,8 @@ function cbCargarXLSX_() {
   return poner('https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js').catch(() => poner('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'));
 }
 // Manda solo las columnas que hacen falta; el servidor revisa el formato y avisa si falta alguna.
-const CB_USAR = ['FECHA DE CONTABILIZACION', 'CODIGO DE DEUDOR ACREEDOR', 'TIPOPAGO', 'FECHA FACTURA', 'FECHA VCMTO', 'DOCUMENTO', 'NOMBRE DE CLIENTE PROVEEDOR', 'TOTAL DEL DOCUMENTO', 'RETENCION', 'VAPLICADO', 'TOTAL PAGADO', 'SALDO ACTUAL FACTURA', 'COMENTARIOS'];
+const CB_USAR = ['FECHA DE CONTABILIZACION', 'CODIGO DE DEUDOR ACREEDOR', 'TIPOPAGO', 'FECHA FACTURA', 'FECHA VCMTO', 'DOCUMENTO', 'NOMBRE DE CLIENTE PROVEEDOR', 'TOTAL DEL DOCUMENTO', 'RETENCION', 'VAPLICADO', 'TOTAL PAGADO', 'SALDO ACTUAL FACTURA', 'COMENTARIOS',
+  'NO REF DE CLIENTE', 'NOMBRE DEL CLIENTE', 'FECHA DE VENCIMIENTO', 'DIAS ATRASADOS', 'IMPORTE', 'IMPORTE ORIGINAL', 'FECHA DE DOCUMENTO', 'CLASE DE DOCUMENTO']; // las últimas: partidas abiertas
 async function cbArchivo_(ev) {
   const file = ev.target.files && ev.target.files[0]; ev.target.value = '';
   if (!file) return;
@@ -1764,23 +1765,24 @@ async function cbArchivo_(ev) {
       r = await cfgPost_({ action: 'cbSubir', encabezado, filas, confirmar: true });
     }
     _cb.subiendo = ''; _cbw.data = null;
-    showToast('✅ ' + r.facturas.toLocaleString('es-EC') + ' facturas con cobros hasta el ' + ppFechaCorta_(r.corte), 'success');
+    if (r.abiertas) showToast('✅ Partidas abiertas al ' + ppFechaCorta_(r.corte) + ': ' + r.abiertas.toLocaleString('es-EC') + ' facturas sin pagar', 'success');
+    else showToast('✅ ' + r.facturas.toLocaleString('es-EC') + ' facturas con cobros hasta el ' + ppFechaCorta_(r.corte), 'success');
     await cbCargar_();
   } catch (e) { paso(''); showToast('❌ ' + e.message, 'error'); }
 }
 
 // ── Wallet → Cobranza ──
 function cbwBoton_() {
-  const b = (on, txt) => '<button onclick="cbwVer_(' + on + ')" style="' + PP_BTN + (_cbw.on === on ? ';border-color:var(--accent);color:var(--accent)' : '') + '">' + txt + '</button>';
-  return '<span style="display:inline-flex;gap:6px">' + b(false, '💰 Comisiones') + b(true, '⏱ Cobranza') + '</span>';
+  const b = (on, txt) => '<button onclick="cbwVer_(' + on + ')" style="' + PP_BTN + (String(_cbw.on) === String(on).replace(/'/g, '') ? ';border-color:var(--accent);color:var(--accent)' : '') + '">' + txt + '</button>';
+  return '<span style="display:inline-flex;gap:6px">' + b(false, '💰 Comisiones') + b(true, '⏱ Cobranza') + (qzEsAdmin() ? b('\'liq\'', '💵 Liquidación') : '') + '</span>';
 }
 function cbwVer_(on) { _cbw.on = on; _cbw.todas = false; renderWallet(document.getElementById('mainContent')); }
 async function cbwCargar_(forzar) {
-  const clave = (_usuarioActual || '') + '|' + qzWalletVerComo;
+  const completo = _cbw.on === 'liq' && !!qzWalletVerComo, clave = (_usuarioActual || '') + '|' + qzWalletVerComo + (completo ? '|todo' : '');
   if (_cbw.data && _cbw.clave === clave && !forzar) return cbwPintar_();
   const n = ++_cbw.n;
   _cbw.data = null; _cbw.err = ''; _cbw.clave = clave; cbwPintar_();
-  try { const r = await cfgPost_({ action: 'cbWallet', verComo: qzWalletVerComo, forzar: forzar === 'leer' }); if (n !== _cbw.n) return; _cbw.data = r; }
+  try { const r = await cfgPost_({ action: 'cbWallet', verComo: qzWalletVerComo, completo, forzar: forzar === 'leer' }); if (n !== _cbw.n) return; _cbw.data = r; }
   catch (e) { if (n !== _cbw.n) return; _cbw.err = e.message; }
   cbwPintar_();
 }
@@ -1796,8 +1798,11 @@ function cbwEstado_(f, d) {
     case 'EN_GRACIA': { const q = ppDiaN_(f.limite) - ppDiaN_(d.hoy); return ['Vencida hace ' + cbwDias_(a) + (com ? ' · ' + (q === 0 ? 'hoy es el último día para comisionar' : 'comisiona si paga en ' + cbwDias_(q)) : ''), 'yellow']; }
     case 'VENCIDA': return ['Vencida hace ' + cbwDias_(a) + (com ? ' · ya no comisiona' : ''), 'red'];
     case 'FALTA_REPORTE': return ['Vencida hace ' + cbwDias_(a) + ' · falta un reporte de cobros más reciente', 'yellow'];
-    case 'CERRADA': return ['Saldo 0 en SAP, sin pago visible', 'gray'];
-    case 'SIN_PLAZO': return [!d.corte ? 'Falta subir el reporte de cobros' : f.pago ? 'Cobrada el ' + ppFechaCorta_(f.pago) + ' · falta definir el plazo' : 'Falta definir el plazo', 'gray'];
+    case 'CERRADA': return [f.entre ? 'Cobrada entre el ' + ppFechaCorta_(f.entre[0]) + ' y el ' + ppFechaCorta_(f.entre[1]) + ' · falta el día' : 'Saldo 0 en SAP, sin fecha de pago', 'gray'];
+    case 'COBRADA_SIN_DIA': return ['Cobrada a tiempo · sin día exacto', 'green'];
+    case 'TARDE_SIN_DIA': return ['Cobrada después del ' + ppFechaCorta_(f.entre[0]) + (com ? ' · no comisiona' : ' · fuera de plazo'), com ? 'red' : 'gray'];
+    case 'NO_ABIERTA': return ['No está abierta ni tiene cobros: ¿pagada o anulada?', 'yellow'];
+    case 'SIN_PLAZO': return [!d.corte ? 'Falta subir el reporte de cobros' : f.pago ? 'Cobrada el ' + ppFechaCorta_(f.pago) + ' · falta definir el plazo' : f.cobro === 'SI' ? 'Cobrada · falta definir el plazo' : 'Falta definir el plazo', 'gray'];
     case 'SIN_FACTURA': return ['Comisión sin factura: recalcula el Wallet', 'gray'];
   }
   return [f.cod, 'gray'];
@@ -1811,7 +1816,8 @@ const CBW_FILTROS = {
   TODAS: ['Todas', () => true],
   GESTION: ['Para cobrar', f => ['EN_GRACIA', 'VENCIDA', 'FALTA_REPORTE'].includes(f.cod) || (f.cod === 'EN_PLAZO' && f.dias >= -14)],
   PLAZO: ['En plazo', f => f.cod === 'EN_PLAZO'],
-  COBRADAS: ['Cobradas', f => f.cod.indexOf('COBRADA') === 0 || (f.cod === 'SIN_PLAZO' && !!f.pago)],
+  COBRADAS: ['Pagadas', f => f.cobro === 'SI'],
+  NOPAGADAS: ['No pagadas', f => f.cobro === 'NO' || f.cobro === 'PARCIAL'],
   CONFIRMAR: ['Por confirmar', f => f.est === 'CONFIRMAR']
 };
 function cbwPintar_() {
@@ -1820,17 +1826,19 @@ function cbwPintar_() {
   const d = _cbw.data;
   if (!d) { board.innerHTML = '<div class="empty"><p>⏳ Cruzando facturas con cobros…</p><p style="font-size:11.5px;color:var(--muted)">La primera vez, o cuando cambia la facturación, tarda más.</p></div>'; return; }
   if (d.oculto) { board.innerHTML = '<div class="empty"><p>La cobranza todavía no está disponible.</p></div>'; return; }
+  if (_cbw.on === 'liq' && qzEsAdmin()) { board.innerHTML = cbwLiq_(d); return; }
   const jefe = !qzWalletModoEjecutiva_(), admin = qzEsAdmin() && !qzWalletVerComo;
-  const meses = [...new Set(d.filas.map(f => f.mes))].sort(), ejs = [...new Set(d.filas.map(f => f.ej))].sort();
+  const conCobro = d.filas.filter(f => f.neto > 0 || f.com != null); // sin notas de crédito que solo cuentan para la liquidación
+  const meses = [...new Set(conCobro.map(f => f.mes))].sort(), ejs = [...new Set(conCobro.map(f => f.ej))].sort();
   if (_cbw.mes && !meses.includes(_cbw.mes)) _cbw.mes = '';
   if (!jefe || (_cbw.ej && !ejs.includes(_cbw.ej))) _cbw.ej = '';
-  const base = d.filas.filter(f => (!_cbw.mes || f.mes === _cbw.mes) && (!_cbw.ej || f.ej === _cbw.ej));
+  const base = conCobro.filter(f => (!_cbw.mes || f.mes === _cbw.mes) && (!_cbw.ej || f.ej === _cbw.ej));
   const SEL = 'background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:7px 8px;font-size:12px;font-family:inherit';
   const mesTxt = m => PP_MESES[+m.slice(5) - 1] + ' ' + m.slice(0, 4);
   let h = '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px"><select aria-label="Mes facturado" onchange="_cbw.mes=this.value;_cbw.todas=false;cbwPintar_()" style="' + SEL + '"><option value="">Todo desde ' + mesTxt(d.desde) + '</option>' + meses.map(m => '<option value="' + m + '"' + (m === _cbw.mes ? ' selected' : '') + '>' + mesTxt(m) + '</option>').join('') + '</select>' +
     (jefe ? '<select aria-label="Ejecutiva" onchange="_cbw.ej=this.value;_cbw.todas=false;cbwPintar_()" style="' + SEL + '"><option value="">Todas las ejecutivas</option>' + ejs.map(e => '<option' + (e === _cbw.ej ? ' selected' : '') + ' value="' + esc(e) + '">' + esc(e) + '</option>').join('') + '</select>' : '') +
     '<button onclick="cbwCargar_(\'leer\')" title="Volver a leer facturación y cobros (tarda más)" style="' + PP_BTN + '">↻</button>' +
-    '<span style="margin-left:auto;font-size:11.5px;color:var(--muted)">' + (d.corte ? 'Cobros hasta el ' + ppFechaCorta_(d.corte) : '⚠️ Falta subir el reporte de cobros') + ' · ' + cbwDias_(d.gracia) + ' de gracia' + (admin && !d.visible ? ' · oculto para las ejecutivas' : '') + '</span></div>';
+    '<span style="margin-left:auto;font-size:11.5px;color:var(--muted)">' + (d.corte ? 'Cobros hasta el ' + ppFechaCorta_(d.corte) : '⚠️ Falta subir el reporte de cobros') + (d.corteAb ? ' · partidas abiertas al ' + ppFechaCorta_(d.corteAb) : '') + ' · ' + cbwDias_(d.gracia) + ' de gracia' + (admin && !d.visible ? ' · oculto para las ejecutivas' : '') + '</span></div>';
   if (!d.corte) h += '<div style="background:rgba(245,158,11,.1);border:1px solid var(--accent);border-radius:12px;padding:14px 16px;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:12px;align-items:center"><div style="flex:1;min-width:240px"><b>Falta subir el reporte de cobros de SAP</b><div style="font-size:12px;color:var(--muted);margin-top:3px">De ahí salen los plazos, los pagos y los saldos. No tienes que escribir los plazos uno por uno.</div></div>' +
     (admin ? '<button onclick="cbIrSubir_()" style="' + PP_BTN_PRI + '">Ir a subirlo</button>' : '') + '</div>';
   const conCom = base.filter(f => f.com != null), m2 = n => '$' + (Math.round((n || 0) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -1842,18 +1850,25 @@ function cbwPintar_() {
     h += (jefe ? '<div style="font-size:11.5px;color:var(--muted);margin-bottom:6px">Comisión de ' + esc([...new Set(conCom.map(f => f.ej))].join(', ')) + '</div>' : '') +
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px">' + totalW + c('Ganada', 'GANADA', '#10b981', 'cobradas dentro del límite') + c('Por ganar', 'POR_GANAR', '#60a5fa', 'todavía a tiempo') + c('Perdida', 'PERDIDA', '#ef4444', 'fuera de plazo') + c('Por confirmar', 'CONFIRMAR', '', 'falta un dato') + '</div>';
   }
+  // ¿De lo facturado, cuánto se cobró? Todo con IVA, para que facturado = cobrado + por cobrar + sin dato
+  const real = base.filter(f => f.factura !== '—'), sT = (a, g) => a.reduce((t, f) => t + g(f), 0), con = real.filter(f => f.cobro), sinD = real.filter(f => !f.cobro), deben = con.filter(f => f.cobro !== 'SI');
+  const fact = sT(real, f => f.total), porC = sT(deben, f => f.saldo), sinDato = sT(sinD, f => f.total), cobr = fact - porC - sinDato;
+  h += '<div style="font-size:11.5px;color:var(--muted);margin-bottom:6px">¿Ya se cobró lo facturado? (valores con IVA)</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px">' +
+    ppKpi_('Facturado', m2(fact), real.length + ' facturas', 'var(--accent)') + ppKpi_('Cobrado', m2(cobr), (fact ? Math.round(cobr / fact * 100) : 0) + '% · incluye retenciones', '#10b981') + ppKpi_('Por cobrar', m2(porC), deben.length + ' facturas', '#ef4444') +
+    (sinD.length ? ppKpi_('Sin dato de pago', m2(sinDato), sinD.length + ' facturas · ' + (d.corteAb ? 'revisar si se anularon' : 'sube las partidas abiertas'), '') : '') + '</div>';
   h += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">' + Object.keys(CBW_FILTROS).map(k => '<button onclick="_cbw.filtro=\'' + k + '\';_cbw.todas=false;cbwPintar_()" style="' + PP_BTN + (k === _cbw.filtro ? ';border-color:var(--accent);color:var(--accent)' : '') + '">' + CBW_FILTROS[k][0] + ' (' + base.filter(CBW_FILTROS[k][1]).length + ')</button>').join('') + '</div>';
-  const orden = f => ['EN_GRACIA', 'FALTA_REPORTE', 'EN_PLAZO', 'VENCIDA', 'SIN_PLAZO', 'CERRADA', 'SIN_FACTURA', 'COBRADA_TARDE', 'COBRADA_GRACIA', 'COBRADA'].indexOf(f.cod);
+  const orden = f => ['EN_GRACIA', 'FALTA_REPORTE', 'EN_PLAZO', 'VENCIDA', 'SIN_PLAZO', 'CERRADA', 'SIN_FACTURA', 'NO_ABIERTA', 'TARDE_SIN_DIA', 'COBRADA_TARDE', 'COBRADA_GRACIA', 'COBRADA_SIN_DIA', 'COBRADA'].indexOf(f.cod);
   const lista = base.filter(CBW_FILTROS[_cbw.filtro][1]).sort((a, b) => (orden(a) - orden(b)) || (a.vence < b.vence ? -1 : a.vence > b.vence ? 1 : 0));
   const ver = _cbw.todas ? lista : lista.slice(0, 60);
-  const cols = ['Factura'].concat(jefe ? ['Ejecutiva'] : [], ['Cliente', 'Marca', 'Neto sin IVA', 'Saldo con IVA'], conCom.length ? ['Comisión'] : [], ['Vence', 'Estado', conCom.length ? 'Tipo y %' : 'Tipo'], admin ? [''] : []);
+  const cols = ['Factura'].concat(jefe ? ['Ejecutiva'] : [], ['Cliente', 'Marca', 'Neto sin IVA', '¿Pagada?', 'Saldo con IVA'], conCom.length ? ['Comisión'] : [], ['Vence', 'Estado', conCom.length ? 'Tipo y %' : 'Tipo'], admin ? [''] : []);
   const der = { 'Neto sin IVA': 1, 'Saldo con IVA': 1, 'Comisión': 1 }, mono = ';font-family:\'DM Mono\',monospace';
   h += '<div style="' + PP_CARD + ';padding:4px 6px;overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr>' + cols.map(t => '<th style="' + PP_TH + (der[t] ? ';text-align:right' : '') + '">' + t + '</th>').join('') + '</tr></thead><tbody>' +
     (ver.map(f => {
       const e = cbwEstado_(f, d), marcable = admin && /^\d{3}-/.test(f.factura) && (f.manual || !f.pago);
       return '<tr><td style="' + PP_TD + mono + ';font-size:11.5px" title="Emitida ' + ppFechaCorta_(f.emision) + '">' + esc(f.factura.replace(/^\d{3}-\d{3}-0*/, '')) + '</td>' + (jefe ? '<td style="' + PP_TD + ';font-size:11.5px">' + esc(f.ej) + '</td>' : '') +
         '<td style="' + PP_TD + ';white-space:normal;min-width:150px"><b>' + esc(f.cliente) + '</b></td><td style="' + PP_TD + ';white-space:normal;min-width:110px;font-size:11.5px;color:var(--muted)">' + esc(f.marcas) + '</td><td style="' + PP_TD + mono + ';text-align:right">' + m2(f.neto) + '</td>' +
-        '<td style="' + PP_TD + mono + ';text-align:right">' + (f.saldo == null ? '<span title="No aparece en el reporte de cobros" style="color:var(--muted)">sin cobros</span>' : m2(f.saldo)) + '</td>' +
+        '<td style="' + PP_TD + '">' + (f.cobro === 'SI' ? ppPill_('Sí', 'green') : f.cobro === 'PARCIAL' ? ppPill_('Parcial', 'yellow') : f.cobro === 'NO' ? ppPill_('No', 'red') : ppPill_('Sin dato', 'gray')) + '</td>' +
+        '<td style="' + PP_TD + mono + ';text-align:right">' + (f.saldo == null || !f.cobro ? '<span title="No aparece en los reportes de SAP" style="color:var(--muted)">—</span>' : m2(f.manual ? 0 : f.saldo)) + '</td>' +
         (conCom.length ? '<td style="' + PP_TD + mono + ';text-align:right">' + (f.com == null ? '—' : m2(f.com)) + '</td>' : '') +
         '<td style="' + PP_TD + ';font-size:11.5px">' + (f.vence ? ppFechaCorta_(f.vence) : '—') + '</td><td style="' + PP_TD + '">' + ppPill_(e[0], e[1]) + (f.manual ? ' <span title="' + esc(f.manual) + '" style="font-size:11px;color:var(--muted)">✍ a mano</span>' : '') + '</td><td style="' + PP_TD + '">' + cbwTipo_(f) + '</td>' +
         (admin ? '<td style="' + PP_TD + '">' + (marcable ? '<button onclick="cbwMarcar_(\'' + esc(f.factura) + '\',' + (f.manual ? 'true' : 'false') + ')" style="' + PP_BTN + ';padding:4px 9px;font-size:11px">' + (f.manual ? 'Quitar marca' : 'Marcar cobrada') + '</button>' : '') + '</td>' : '') + '</tr>';
@@ -1861,6 +1876,165 @@ function cbwPintar_() {
   h += '<div style="font-size:11px;color:var(--muted);margin-bottom:10px">Saldo con IVA = lo que falta cobrar en SAP: neto + IVA, menos retenciones y pagos ya registrados. ' + (conCom.length ? 'El % se aplica al neto sin IVA, después de descontar la comisión de la agencia si la hay.' : '') + '</div>';
   if (lista.length > ver.length) h += '<button onclick="_cbw.todas=true;cbwPintar_()" style="' + PP_BTN + '">Ver las ' + lista.length + '</button>';
   board.innerHTML = h;
+}
+// ── (2026-12-21) Wallet → Liquidación: cuánto se le paga a la ejecutiva cada mes ──
+// La comisión se paga en el mes en que el cliente pagó la factura, si pagó dentro de plazo + gracia.
+// Antes del acuerdo (enero a julio) se paga por mes facturado, sin regla de cobro.
+function cbwCom_(f) { return f.previa != null ? f.previa : f.com; }
+function cbwMesPago_(f) { return f.previa != null ? f.mes : f.est !== 'GANADA' || f.com == null ? '' : f.pago ? f.pago.slice(0, 7) : f.entre && f.entre[0].slice(0, 7) === f.entre[1].slice(0, 7) ? f.entre[0].slice(0, 7) : 'SIN_FECHA'; }
+function cbwR2_(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
+function cbwMesTxt_(m) { return m === 'SIN_FECHA' ? 'Pagadas a tiempo, sin fecha exacta' : PP_MESES[+m.slice(5) - 1] + ' ' + m.slice(0, 4); }
+function cbwLiqDatos_(d) {
+  const hay = f => cbwCom_(f) != null, ejs = [...new Set(d.filas.filter(hay).map(f => f.ej))].sort(), ej = ejs.includes(_cbw.ej) ? _cbw.ej : ejs.includes('ZULIA') ? 'ZULIA' : ejs[0] || '';
+  const filas = d.filas.filter(f => hay(f) && f.ej === ej), meses = {}, antes = [];
+  filas.forEach(f => {
+    const m = cbwMesPago_(f); if (!m) { if (f.liq) antes.push(f); return; }
+    const x = meses[m] = meses[m] || { m, previo: f.previa != null, filas: [], prod: 0, com: 0, pag: 0, fechas: new Set() };
+    x.filas.push(f); x.com += cbwR2_(cbwCom_(f)); x.prod += (f.previa != null ? f.previaProd : f.comProd) || 0; if (f.liq) { x.pag += f.liq.com; f.liq.fechas.forEach(y => x.fechas.add(y)); }
+  });
+  const lista = Object.values(meses).sort((a, b) => a.m < b.m ? -1 : 1);
+  lista.forEach(x => { x.com = cbwR2_(x.com); x.pag = cbwR2_(x.pag); x.prod = cbwR2_(x.prod); x.alq = cbwR2_(x.com - x.prod); x.debe = cbwR2_(x.com - x.pag); });
+  return { ejs, ej, filas, lista, antes, pagAntes: cbwR2_(antes.reduce((a, f) => a + f.liq.com, 0)) };
+}
+function cbwLiq_(d) {
+  const { ejs, ej, filas, lista, antes, pagAntes } = cbwLiqDatos_(d), m2 = n => (n < -0.004 ? '-$' : '$') + cbwR2_(Math.abs(n || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (!ej) return '<div class="empty"><p>Todavía no hay comisiones calculadas para liquidar.</p></div>';
+  const s = e => filas.filter(f => f.previa == null && f.est === e), t = e => s(e).reduce((a, f) => a + f.com, 0), sum = (k, l) => (l || lista).reduce((a, x) => a + x[k], 0), n = e => s(e).length + ' facturas · ';
+  const TD = PP_TD, MO = ';text-align:right;font-family:\'DM Mono\',monospace', nom = ej.charAt(0) + ej.slice(1).toLowerCase(), previos = lista.filter(x => x.previo), nuevos = lista.filter(x => !x.previo);
+  let h = '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px"><div style="flex:1;min-width:240px"><div style="font-size:15px;font-weight:800">Liquidación de ' + esc(nom) + '</div><div style="font-size:12px;color:var(--muted)">Cuánto se le debe por mes y qué ya se le pagó.</div></div>' +
+    (ejs.length > 1 ? '<select aria-label="Ejecutiva" onchange="_cbw.ej=this.value;_cbw.masa=null;cbwPintar_()" style="' + PP_INP + '">' + ejs.map(e => '<option' + (e === ej ? ' selected' : '') + '>' + esc(e) + '</option>').join('') + '</select>' : '') +
+    '<input type="file" id="cbwMasaFile" accept=".xlsx,.xls,.csv" style="display:none" onchange="cbwMasaLeer_(event)"><button onclick="document.getElementById(\'cbwMasaFile\').click()" style="' + PP_BTN + '"' + (_cbw.leyendo ? ' disabled' : '') + '>' + (_cbw.leyendo ? '⏳ Revisando…' : '⬆ Subir lo ya pagado') + '</button>' +
+    '<button id="cbwLiqXls" onclick="cbwLiqExcel_()" style="' + PP_BTN_PRI + '">⬇ Excel para contabilidad</button></div>';
+  h += cbwMasaHtml_(m2);
+  if (!d.corte) h += '<div style="' + PP_CARD + ';color:var(--muted)">Desde agosto falta el reporte de cobros: súbelo en Configuración/Otros → Plazos y cobros.</div>';
+  h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px">' + (previos.length ? ppKpi_('Enero a julio', m2(sum('debe', previos)), 'sin marcar como pagado', 'var(--accent)') : '') + ppKpi_('Por pagar desde agosto', m2(sum('debe', nuevos)), 'clientes que pagaron a tiempo', 'var(--accent)') + ppKpi_('Ya pagado a ' + esc(nom), m2(sum('pag') + pagAntes), 'registrado en Nexus', '#10b981') +
+    ppKpi_('Por ganar', m2(t('POR_GANAR')), n('POR_GANAR') + 'aún a tiempo', '#60a5fa') + ppKpi_('Por confirmar', m2(t('CONFIRMAR')), n('CONFIRMAR') + 'falta un dato', '') + ppKpi_('No se paga', m2(t('PERDIDA')), n('PERDIDA') + 'fuera de plazo', '#ef4444') + '</div>';
+  const cab = ['Mes', 'Facturas', 'Alquiler', 'Producción', 'Comisión', 'Pagado', 'Por pagar', ''], num = f => esc(f.factura.replace(/^\d{3}-\d{3}-0*/, ''));
+  const titulo = (a, b) => '<tr><td colspan="8" style="' + TD + ';white-space:normal;background:var(--surface2);font-size:12px"><b>' + a + '</b> <span style="color:var(--muted)">· ' + b + '</span></td></tr>';
+  const fila = x => {
+    const ab = _cbw.liqMes === x.m, listo = Math.abs(x.debe) < 0.01;
+    return '<tr><td style="' + TD + '"><button onclick="_cbw.liqMes=' + (ab ? '\'\'' : '\'' + x.m + '\'') + ';cbwPintar_()" aria-expanded="' + ab + '" style="background:none;border:none;color:var(--text);font:inherit;font-weight:700;cursor:pointer;padding:0">' + (ab ? '▾ ' : '▸ ') + cbwMesTxt_(x.m) + '</button></td><td style="' + TD + MO + '">' + x.filas.length + '</td><td style="' + TD + MO + '">' + m2(x.alq) + '</td><td style="' + TD + MO + '">' + m2(x.prod) + '</td><td style="' + TD + MO + '">' + m2(x.com) + '</td><td style="' + TD + MO + '">' + (x.pag ? m2(x.pag) : '—') + '</td><td style="' + TD + MO + ';font-weight:700;color:' + (listo ? 'var(--muted)' : 'var(--accent)') + '">' + m2(x.debe) + '</td>' +
+      '<td style="' + TD + ';text-align:right">' + (listo ? ppPill_('Pagado' + (x.fechas.size === 1 ? ' el ' + ppFechaCorta_([...x.fechas][0]) : ''), 'green') + ' ' : (x.pag ? ppPill_(x.debe < 0 ? 'Pagado de más' : 'Pago parcial', 'yellow') + ' ' : '') + '<button onclick="cbwLiquidar_(\'' + x.m + '\',false)" style="' + PP_BTN + ';padding:4px 9px;font-size:11px">Marcar pagado</button> ') + (x.pag ? '<button onclick="cbwLiquidar_(\'' + x.m + '\',true)" style="' + PP_BTN + ';padding:4px 9px;font-size:11px">Quitar</button>' : '') + '</td></tr>' +
+      (ab ? '<tr><td colspan="8" style="padding:0 8px 12px 24px"><table style="width:100%;border-collapse:collapse">' + x.filas.slice().sort((a, b) => (a.pago || '') < (b.pago || '') ? -1 : 1).map(f => '<tr><td style="' + TD + ';font-size:11.5px">' + num(f) + '</td><td style="' + TD + ';white-space:normal">' + esc(f.cliente) + '</td><td style="' + TD + ';white-space:normal;color:var(--muted)">' + esc(f.marcas) + '</td>' + (x.previo ? '<td style="' + TD + ';font-size:11.5px">' + (f.neto < 0 ? 'Nota de crédito' : f.cobro === 'SI' ? 'El cliente ya pagó' : f.cobro ? 'El cliente aún debe' : 'Sin dato de cobro') + '</td>' : '<td style="' + TD + ';font-size:11.5px">Facturada en ' + cbwMesTxt_(f.mes) + '</td>') + '<td style="' + TD + ';font-size:11.5px">' +
+        (x.previo ? 'Neto ' + m2(f.neto) : (f.pago ? 'Pagó el ' + ppFechaCorta_(f.pago) : f.entre ? 'Pagó entre el ' + ppFechaCorta_(f.entre[0]) + ' y el ' + ppFechaCorta_(f.entre[1]) : 'Falta la fecha') + ' · límite ' + ppFechaCorta_(f.limite)) + '</td><td style="' + TD + '">' + cbwTipo_(f) + '</td><td style="' + TD + MO + '">' + m2(cbwCom_(f)) + '</td></tr>').join('') + '</table></td></tr>' : '');
+  };
+  h += '<div style="' + PP_CARD + ';padding:4px 6px;overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr>' + cab.map((c, i) => '<th style="' + PP_TH + (i > 0 && i < 7 ? ';text-align:right' : '') + '">' + c + '</th>').join('') + '</tr></thead><tbody>' +
+    (previos.length ? titulo('Enero a julio', 'por mes facturado, sin regla de cobro') + previos.map(fila).join('') : '') +
+    titulo('Desde agosto', 'por mes en que pagó el cliente, si pagó dentro de su plazo + ' + cbwDias_(d.gracia) + ' de gracia') +
+    (nuevos.map(fila).join('') || '<tr><td colspan="8" style="' + TD + ';text-align:center;color:var(--muted)">Todavía no hay facturas pagadas a tiempo</td></tr>') +
+    (antes.length ? '<tr><td style="' + TD + ';white-space:normal">Pagadas a ' + esc(nom) + ' antes de que correspondiera<div style="font-size:11px;color:var(--muted)">' + antes.map(num).slice(0, 12).join(', ') + (antes.length > 12 ? '…' : '') + '</div></td><td style="' + TD + MO + '">' + antes.length + '</td><td colspan="3" style="' + TD + '"></td><td style="' + TD + MO + '">' + m2(pagAntes) + '</td><td colspan="2" style="' + TD + '"></td></tr>' : '') +
+    '<tr>' + ['Total', lista.reduce((a, x) => a + x.filas.length, 0) + antes.length, m2(sum('alq')), m2(sum('prod')), m2(sum('com')), m2(sum('pag') + pagAntes), m2(sum('debe')), ''].map((v, i) => '<td style="' + TD + (i ? MO : '') + ';font-weight:800">' + v + '</td>').join('') + '</tr></tbody></table></div>';
+  return h;
+}
+// ── Listado de contabilidad con lo ya pagado (Excel o CSV): se lee aquí y el servidor lo revisa antes de guardar ──
+function cbwMesDe_(v) {
+  if (typeof v === 'number' && v > 20000 && v < 80000) return new Date(Math.round((v - 25569) * 86400000)).toISOString().slice(0, 7);
+  const s = String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+  if (s.includes('SIN FECHA')) return 'SIN_FECHA';
+  let m = s.match(/^(20\d\d)-(\d\d)/) || (s.match(/^(\d{1,2})[\/-](20\d\d)$/) || []).slice().reverse();
+  if (m[0] && /^20\d\d$/.test(m[0])) m = [0, m[0], m[1]];
+  if (m && m[1]) return m[1] + '-' + String(m[2]).padStart(2, '0');
+  const a = s.match(/\b(ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SEP|SET|OCT|NOV|DIC)[A-Z]*\b/), y = s.match(/\b(20\d\d)\b/), L = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
+  return a && y ? y[1] + '-' + String(L.indexOf(a[1] === 'SET' ? 'SEP' : a[1]) + 1).padStart(2, '0') : '';
+}
+// hojas: [[fila, fila…]…] → { filas, malas }. Reconoce las columnas por su título, en cualquier orden.
+function cbwMasaFilas_(hojas) {
+  const out = [], malas = []; let leidas = 0;
+  const col = (cab, ...ts) => { for (const t of ts) { const i = cab.findIndex(c => t instanceof RegExp ? t.test(c) : c === t); if (i >= 0) return i; } return -1; };
+  hojas.forEach(h => {
+    for (let i = 0; i < Math.min(h.length, 12); i++) {
+      const cab = (h[i] || []).map(ppNormFront_);
+      const fac = col(cab, 'FACTURA', 'COMPROBANTE', /^(N|NO|NRO|NUM|NUMERO)( DE)? (FACTURA|COMPROBANTE)$/, 'DOCUMENTO'), mes = col(cab, /^MES( |$)/, 'PERIODO');
+      const fec = col(cab, /^FECHA (DE |DEL )?PAGO/, 'PAGADO EL', 'FECHA'), cob = col(cab, 'FECHA REAL DE COBRO');
+      if ((fac < 0 && mes < 0) || (fec < 0 && cob < 0)) continue;
+      leidas++;
+      const val = col(cab, /^(VALOR|MONTO|COMISION) PAGAD[OA]$/, 'VALOR', 'MONTO'), si = col(cab, /^YA SE (LE )?PAGO/), calc = col(cab, 'COMISION'), escrito = v => v !== '' && v != null;
+      h.slice(i + 1).forEach(r => {
+        const id = fac >= 0 ? r[fac] : r[mes]; if (!escrito(id) || /^TOTAL/i.test(String(id).trim())) return;
+        if (cob >= 0) { if (escrito(r[cob]) && fac >= 0) out.push({ que: 'cobro', id: String(id).trim(), valor: '', fecha: r[cob] }); return; }
+        const s = si >= 0 ? ppNormFront_(r[si]) : '', v = val >= 0 && escrito(r[val]) ? r[val] : '', f = escrito(r[fec]) ? r[fec] : '';
+        if (s === 'NO' || (v === '' && f === '' && !s)) return;
+        const valor = v !== '' || val >= 0 || calc < 0 ? v : escrito(r[calc]) ? r[calc] : '';
+        if (fac >= 0) return out.push({ que: 'factura', id: String(id).trim(), valor, fecha: f });
+        const m = cbwMesDe_(id); if (m) out.push({ que: 'mes', id: m, valor, fecha: f }); else malas.push('No entiendo el mes "' + id + '" (escríbelo así: enero 2026)');
+      });
+      break;
+    }
+  });
+  return { filas: out, malas, leidas };
+}
+async function cbwMasaLeer_(ev) {
+  const file = ev.target.files && ev.target.files[0]; ev.target.value = ''; if (!file) return;
+  _cbw.masa = null; _cbw.leyendo = true; cbwPintar_();
+  try {
+    await cbCargarXLSX_();
+    let wb;
+    if (/\.csv$/i.test(file.name)) { // Excel guarda los CSV en UTF-8 o en Windows-1252: se prueba primero UTF-8
+      const buf = await file.arrayBuffer(); let txt = new TextDecoder('utf-8').decode(buf); if (txt.includes('\ufffd')) txt = new TextDecoder('windows-1252').decode(buf);
+      wb = XLSX.read(txt, { type: 'string', raw: true });
+    } else wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    const l = cbwMasaFilas_(wb.SheetNames.map(n => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '', blankrows: false })));
+    if (!l.leidas) throw new Error('No encontré las columnas. El listado necesita "Factura" (o "Mes") y "Fecha de pago".');
+    if (!l.filas.length && !l.malas.length) throw new Error('El listado tiene las columnas, pero ninguna fila con fecha de pago.');
+    const ej = cbwLiqDatos_(_cbw.data).ej, r = l.filas.length ? await cfgPost_({ action: 'cbLiquidarMasa', ejecutiva: ej, filas: l.filas }) : { facturas: 0, total: 0, cobros: 0, ya: 0, problemas: [], avisos: [] };
+    _cbw.masa = { archivo: file.name, ej, filas: l.filas, r: Object.assign({}, r, { problemas: l.malas.concat(r.problemas) }) };
+  } catch (e) { showToast('❌ ' + e.message, 'error'); }
+  _cbw.leyendo = false; cbwPintar_();
+}
+function cbwMasaHtml_(m2) {
+  const m = _cbw.masa; if (!m) return '';
+  const r = m.r, li = (a, col) => a.length ? '<ul style="margin:8px 0 0;padding-left:18px;font-size:12px;color:' + col + '">' + a.slice(0, 15).map(x => '<li>' + esc(x) + '</li>').join('') + (a.length > 15 ? '<li>y ' + (a.length - 15) + ' más</li>' : '') + '</ul>' : '', hay = r.facturas || r.cobros;
+  return '<div style="' + PP_CARD + ';border-color:var(--accent)"><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><div style="flex:1;min-width:240px"><div style="font-weight:700;font-size:13px">Revisa antes de guardar · ' + esc(m.archivo) + '</div><div style="font-size:13px;margin-top:4px">' +
+    (hay ? [r.facturas ? 'Se registrarán <b>' + m2(r.total) + '</b> pagados a ' + esc(m.ej) + ' en <b>' + r.facturas + '</b> facturas' : '', r.cobros ? '<b>' + r.cobros + '</b> fechas de cobro de clientes' : ''].filter(Boolean).join(' y ') + '.' : 'No hay nada nuevo que registrar.') + (r.ya ? ' ' + r.ya + (r.ya === 1 ? ' fila ya estaba registrada.' : ' filas ya estaban registradas.') : '') + '</div></div>' +
+    '<button onclick="_cbw.masa=null;cbwPintar_()" style="' + PP_BTN + '">' + (hay ? 'Cancelar' : 'Cerrar') + '</button>' + (hay ? '<button onclick="cbwMasaGuardar_()" style="' + PP_BTN_PRI + '">Guardar</button>' : '') + '</div>' +
+    (r.problemas.length ? '<div style="margin-top:10px;font-size:12px;font-weight:700;color:var(--red)">No se cargarán (' + r.problemas.length + ')</div>' + li(r.problemas, 'var(--text)') : '') + (r.avisos.length ? '<div style="margin-top:10px;font-size:12px;font-weight:700;color:var(--accent)">Se cargarán, pero fíjate</div>' + li(r.avisos, 'var(--text)') : '') + '</div>';
+}
+async function cbwMasaGuardar_() {
+  const m = _cbw.masa; if (!m) return;
+  const pin = await cfgPedirPin_('Guardar lo pagado a ' + m.ej); if (!pin) return;
+  try { const r = await cfgPost_({ action: 'cbLiquidarMasa', pin, ejecutiva: m.ej, filas: m.filas, confirmar: true, total: m.r.total }); _cbw.masa = null; showToast('✅ Guardado: ' + r.facturas + ' facturas', 'success'); await cbwCargar_(true); }
+  catch (e) { showToast('❌ ' + e.message, 'error'); }
+}
+async function cbwLiquidar_(mes, quitar) {
+  const { ej, lista } = cbwLiqDatos_(_cbw.data), x = lista.find(l => l.m === mes); if (!x) return;
+  let fecha = '';
+  if (!quitar) {
+    const v = prompt('¿Qué día se le pagó a ' + ej + '? (dd/mm/aaaa)\n\n' + cbwMesTxt_(mes) + ': $' + x.debe.toFixed(2));
+    if (v == null) return;
+    if (!/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(v.trim())) { showToast('❌ Escribe la fecha así: 05/01/2027', 'error'); return; }
+    fecha = v.trim();
+  }
+  const pin = await cfgPedirPin_(quitar ? 'Quitar la marca de pagado' : 'Marcar pagado $' + x.debe.toFixed(2)); if (!pin) return;
+  try { await cfgPost_({ action: 'cbLiquidar', pin, ejecutiva: ej, mes, fecha, total: x.debe, quitar: !!quitar }); showToast('✅ Guardado', 'success'); await cbwCargar_(true); }
+  catch (e) { showToast('❌ ' + e.message, 'error'); }
+}
+async function cbwLiqExcel_() {
+  const d = _cbw.data, { ej, filas, lista } = cbwLiqDatos_(d), b = document.getElementById('cbwLiqXls'); if (b) { b.disabled = true; b.textContent = '⏳ Armando Excel…'; }
+  try {
+    await ledCargarExcelJS_();
+    const wb = new ExcelJS.Workbook(), M = '"$"#,##0.00;-"$"#,##0.00', F = s => s ? new Date(s + 'T00:00:00Z') : null;
+    const hoja = (nombre, tit, sub, cols) => {
+      const ws = wb.addWorksheet(nombre, { views: [{ state: 'frozen', ySplit: 4 }] }); ws.columns = cols.map(c => ({ width: c[1], style: c[2] ? { numFmt: c[2] } : {} }));
+      ws.getCell('A1').value = tit; ws.getCell('A1').font = { bold: true, size: 14 }; ws.getCell('A2').value = sub; ws.getCell('A2').font = { size: 10, color: { argb: 'FF6B7280' } };
+      const r = ws.getRow(4); r.values = cols.map(c => c[0]); r.height = 30; cols.forEach((c, i) => { const x = r.getCell(i + 1); x.numFmt = 'General'; x.font = { bold: true, color: { argb: 'FFFFFFFF' } }; x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: c[3] || 'FF1A2B4A' } }; x.alignment = { wrapText: true, vertical: 'middle' }; });
+      return ws;
+    };
+    const D = 'dd/mm/yyyy', tipo = f => Object.keys(f.tipos || {}).map(k => k + ' ' + f.tipos[k].map(p => cbwR2_(p * 100) + '%').join(' / ')).join(', '), NAR = 'FFC2410C';
+    const cor = 'Cobros al ' + ppFechaCorta_(d.corte) + (d.corteAb ? ' · partidas abiertas al ' + ppFechaCorta_(d.corteAb) : '') + ' · ' + d.gracia + ' días de gracia sobre el plazo de cada cliente';
+    const a = hoja('Pagar por mes', 'Comisiones por pagar · ' + ej, 'Enero a julio: por mes facturado. Desde agosto: por mes en que pagó el cliente. ' + cor + '. Al pagar, llenar las columnas naranjas aquí o en "Detalle por factura" (no en las dos) y devolver el archivo.', [['Mes', 36], ['Facturas', 10], ['Alquiler', 14, M], ['Producción', 14, M], ['Comisión', 14, M], ['Ya registrado', 14, M], ['Por pagar', 14, M], ['Valor pagado', 14, M, NAR], ['Fecha de pago', 14, D, NAR]]);
+    lista.forEach(x => a.addRow([cbwMesTxt_(x.m), x.filas.length, x.alq, x.prod, x.com, x.pag, x.debe]));
+    const u = 4 + lista.length, tr = a.addRow(['Total']); ['B', 'C', 'D', 'E', 'F', 'G'].forEach((l, i) => { const k = ['', 'alq', 'prod', 'com', 'pag', 'debe'][i]; a.getCell(l + (u + 1)).value = lista.length ? { formula: 'SUM(' + l + '5:' + l + u + ')', result: cbwR2_(lista.reduce((s, x) => s + (k ? x[k] : x.filas.length), 0)) } : 0; }); tr.font = { bold: true };
+    const g = hoja('Detalle por factura', 'Facturas que se pagan', 'Enero a julio: todo lo facturado. Desde agosto: lo que el cliente pagó dentro del límite.', [['Mes a pagar', 34], ['Factura', 20], ['Cliente', 34], ['Marca', 26], ['Mes facturado', 14], ['Neto', 14, M], ['Tipo y %', 22], ['Vence', 12, D], ['Límite con gracia', 13, D], ['Pagó el', 24, D], ['Comisión', 13, M], ['Ya registrado', 14, M], ['Valor pagado', 14, M, NAR], ['Fecha de pago', 14, D, NAR]]);
+    lista.forEach(x => x.filas.forEach(f => g.addRow([cbwMesTxt_(x.m), f.factura, f.cliente, f.marcas, cbwMesTxt_(f.mes), f.neto, tipo(f), F(f.vence), x.previo ? null : F(f.limite), F(f.pago) || (x.previo ? (f.cobro === 'SI' ? 'pagada' : f.cobro ? 'el cliente aún debe' : '') : f.entre ? 'del ' + ppFechaCorta_(f.entre[0]) + ' al ' + ppFechaCorta_(f.entre[1]) : 'falta la fecha'), cbwR2_(cbwCom_(f)), f.liq ? f.liq.com : null]))); 
+    const c = hoja('Contabilidad completa', 'Falta un dato para saber si se paga', 'Llenar las columnas naranjas.', [['Factura', 20], ['Cliente', 34], ['Marca', 26], ['Mes facturado', 14], ['Neto', 14, M], ['Comisión en juego', 14, M], ['Qué falta', 52], ['Fecha real de cobro', 16, D, NAR], ['Plazo acordado (días)', 14, '', NAR], ['Observación', 30, '', NAR]]);
+    filas.filter(f => f.previa == null && (f.est === 'CONFIRMAR' || cbwMesPago_(f) === 'SIN_FECHA')).forEach(f => c.addRow([f.factura, f.cliente, f.marcas, cbwMesTxt_(f.mes), f.neto, cbwR2_(f.com), cbwEstado_(f, d)[0]]));
+    const p = hoja('Aún no se paga', 'Pendientes y fuera de plazo', 'Por ganar: el cliente todavía está a tiempo. Fuera de plazo: ya no comisiona.', [['Resultado', 16], ['Factura', 20], ['Cliente', 34], ['Marca', 26], ['Mes facturado', 14], ['Neto', 14, M], ['Comisión', 13, M], ['Límite con gracia', 13, D], ['Estado', 52]]);
+    filas.filter(f => f.previa == null && (f.est === 'POR_GANAR' || f.est === 'PERDIDA')).sort((x, y) => x.est < y.est ? 1 : x.est > y.est ? -1 : x.limite < y.limite ? -1 : 1).forEach(f => p.addRow([f.est === 'PERDIDA' ? 'Fuera de plazo' : 'Por ganar', f.factura, f.cliente, f.marcas, cbwMesTxt_(f.mes), f.neto, cbwR2_(f.com), F(f.limite), cbwEstado_(f, d)[0]]));
+    [g, c, p].forEach(ws => { ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: Math.max(4, ws.rowCount), column: ws.columnCount } }; });
+    descargarBlob_(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'Liquidacion_' + ej + '_' + d.hoy + '.xlsx');
+    showToast('✅ Excel listo', 'success');
+  } catch (e) { showToast('❌ No se pudo armar el Excel: ' + ((e && e.message) || 'revisa tu conexión'), 'error'); }
+  const b2 = document.getElementById('cbwLiqXls'); if (b2) { b2.disabled = false; b2.textContent = '⬇ Excel para contabilidad'; }
 }
 function cbIrSubir_() { if (!_cfg) _cfg = { sub: 'cobranza' }; else _cfg.sub = 'cobranza'; switchTab('config'); }
 async function cbwMarcar_(factura, quitar) {
