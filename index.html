@@ -7431,7 +7431,7 @@ function cgxNotas_(data, t) {
   }
   return n;
 }
-function cgxFmt_(v, tipo) { return v == null ? '–' : typeof v === 'string' ? v : tipo === 'facturas' ? v.toLocaleString('en-US') : '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function cgxFmt_(v, tipo) { return v == null ? '–' : typeof v === 'string' ? v : tipo === 'facturas' ? v.toLocaleString('en-US') : (v < 0 ? '-$' : '$') + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function cgxPintar_() {
   const caja = document.getElementById('cgxCaja'); if (!caja) return;
   const y = caja.scrollTop, on = ';border-color:var(--accent);color:var(--accent)', q = s => '<div style="font-size:11.5px;color:var(--muted);margin:12px 0 6px">' + s + '</div>', fl = h => '<div style="display:flex;flex-wrap:wrap;gap:6px">' + h + '</div>';
@@ -7443,7 +7443,7 @@ function cgxPintar_() {
       (ant ? '<button onclick="cgxMover_(\'' + k + '\',\'' + z + '\',\'' + ant + '\')" title="Poner antes" aria-label="Poner ' + n + ' antes" style="' + mini + ';margin-left:4px">◀</button>' : '') +
       '<button onclick="cgxMover_(\'' + k + '\',\'' + otra + '\')" title="Pasar a ' + (z === 'f' ? 'columnas' : 'filas') + '" aria-label="Pasar ' + n + ' a ' + (z === 'f' ? 'columnas' : 'filas') + '" style="' + mini + (ant ? '' : ';margin-left:4px') + '">⇄</button><button onclick="cgxMover_(\'' + k + '\',\'\')" title="Quitar" aria-label="Quitar ' + n + '" style="' + mini + '">✕</button></span>'; }).join('') || '<span style="font-size:12px;color:var(--muted)">' + vacio + '</span>') + '</div>';
   const pls = cgxPlantillas_();
-  let h = '<div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1"><div style="font-size:16px;font-weight:800">📊 Exportar a medida</div><div style="font-size:12px;color:var(--muted);margin-top:3px">Usa los filtros de Comercial General: ' + esc(cgResumenFiltros_()) + '</div></div><button onclick="cgxCerrar()" aria-label="Cerrar" style="' + PP_BTN + '">✕</button></div>';
+  let h = '<div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1"><div style="font-size:16px;font-weight:800">📊 Exportar a medida</div><div style="font-size:12px;color:var(--muted);margin-top:3px">Filtra, arma la tabla y descárgala. Los filtros son los mismos de Comercial General.</div></div><button onclick="cgxCerrar()" aria-label="Cerrar" style="' + PP_BTN + '">✕</button></div>' + cgxFiltros_();
   h += q('Plantillas') + fl(pls.map((x, i) => { const act = x.f.join() === _cgx.f.join() && x.c.join() === _cgx.c.join() && x.v.join() === _cgx.v.join(); return '<span style="display:inline-flex"><button aria-pressed="' + act + '" onclick="cgxUsar_(' + i + ')" style="' + PP_BTN + (act ? on : '') + '">' + esc(x.n) + '</button>' + (x.mia ? '<button onclick="cgxBorrarPl_(' + i + ')" aria-label="Borrar plantilla ' + esc(x.n) + '" style="' + PP_BTN + ';padding-left:7px;padding-right:7px;color:var(--muted)">✕</button>' : '') + '</span>'; }).join('') + '<button onclick="cgxGuardarPl_()" style="' + PP_BTN + ';border-style:dashed">+ Guardar esta</button>');
   const libres = Object.keys(CGX_CAMPOS).filter(k => !_cgx.f.includes(k) && !_cgx.c.includes(k));
   h += '<div ondragover="event.preventDefault()" ondrop="cgxSoltar_(event,\'\',\'\')">' + q('Campos disponibles: arrástralos a Filas o Columnas, o tócalos para agregarlos') +
@@ -7466,7 +7466,7 @@ function cgxPintar_() {
     aviso('⏳ Calculando comisiones…'); cgxCargarCom_(); return;
   }
   const t = cgxCalcular_(data, priv ? _cgx.com : null), MAX = 150;
-  if (t.exceso) return aviso('Saldrían ' + t.exceso.toLocaleString('en-US') + ' columnas y el máximo es ' + CGX_MAX_COLS + '. Pasa un campo a Filas o usa los filtros.');
+  if (t.exceso) return aviso('Saldrían ' + t.exceso.toLocaleString('en-US') + ' columnas y el máximo es ' + CGX_MAX_COLS + '. Pasa un campo a Filas o filtra más.');
   t.notas = cgxNotas_(data, t); _cgx.tabla = t;
   const nf = t.cab.length, sticky = ';position:sticky;top:0;background:var(--surface);z-index:1', der = ';text-align:right;font-family:\'DM Mono\',monospace';
   const fila = r => '<tr' + (r.t === 'sub' ? ' style="font-weight:700;background:var(--surface2)"' : '') + '>' + r.ks.map(k => '<td style="' + PP_TD + '">' + esc(k) + '</td>').join('') + r.v.map((v, i) => '<td style="' + PP_TD + der + (typeof v === 'string' || v == null ? ';color:var(--muted)' : t.esT[i] ? ';font-weight:700' : '') + '">' + cgxFmt_(v, t.tipos[i]) + '</td>').join('') + '</tr>';
@@ -7475,6 +7475,45 @@ function cgxPintar_() {
     '<tr style="font-weight:800;background:var(--surface2)"><td style="' + PP_TD + '"' + (nf > 1 ? ' colspan="' + nf + '"' : '') + '>Total</td>' + t.total.map((v, i) => '<td style="' + PP_TD + der + ';color:var(--accent)">' + cgxFmt_(v, t.tipos[i]) + '</td>').join('') + '</tr>' + t.filas.slice(0, MAX).map(fila).join('') + '</tbody></table></div>' +
     '<div style="font-size:11.5px;color:var(--muted);line-height:1.6">' + t.n.toLocaleString('en-US') + (t.n === 1 ? ' fila' : ' filas') + ' y ' + t.cabV.length + (t.cabV.length === 1 ? ' columna de valores' : ' columnas de valores') + (t.filas.length > MAX ? '. Aquí ves las primeras ' + MAX + '; el Excel las trae todas' : '') + '.' + t.notas.map(n => '<br>• ' + esc(n)).join('') + '</div>');
 }
+// (2026-12-21) Filtros dentro de la ventana: cambian los mismos filtros de Comercial General (cgState)
+const CGX_LISTAS = { ejecutivas: ['Ejecutiva', () => cgAllEjecutivas], clientes: ['Cliente', () => cgOpcionesClientes()], marcas: ['Marca', () => cgOpcionesMarcas()] };
+function cgxFiltros_() {
+  const st = 'background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:7px 8px;font-size:12px;font-family:inherit;width:100%;box-sizing:border-box';
+  const caja = (t, c) => '<label style="font-size:11px;color:var(--muted);display:block;min-width:0">' + t + '<div style="margin-top:4px">' + c + '</div></label>';
+  const sel = (campo, t, ops) => caja(t, '<select onchange="cgxFiltro_(\'' + campo + '\',this.value)" style="' + st + (cgState[campo] ? ';border-color:var(--accent);color:var(--accent)' : '') + '">' + ops.map(([v, n]) => '<option value="' + esc(String(v)) + '"' + (String(v) === String(cgState[campo] || '') ? ' selected' : '') + '>' + esc(String(n)) + '</option>').join('') + '</select>');
+  const meses = [['', 'Todos']].concat(CG_MONTH_NAMES.slice(1).map((n, i) => [i + 1, n]));
+  const anos = [['', 'Todos']].concat([...new Set((cgDataCache || []).map(d => d['Año']))].filter(Boolean).sort((a, b) => b - a).map(a => [a, a]));
+  const lista = k => caja(CGX_LISTAS[k][0], '<input list="cgxL_' + k + '" placeholder="Buscar…" oninput="cgxEscribe_(event,\'' + k + '\')" onchange="cgxSumar_(this,\'' + k + '\')" style="' + st + '"><datalist id="cgxL_' + k + '">' + CGX_LISTAS[k][1]().filter(v => !cgState[k].includes(v)).map(v => '<option value="' + esc(String(v)) + '"></option>').join('') + '</datalist>');
+  const chips = [].concat(...Object.keys(CGX_LISTAS).map(k => cgState[k].map((v, i) => '<span style="display:inline-flex;align-items:center;border:1px solid var(--accent);color:var(--accent);border-radius:999px;padding:3px 5px 3px 10px;font-size:11.5px">' + CGX_LISTAS[k][0] + ': ' + esc(v) + '<button onclick="cgxSacar_(\'' + k + '\',' + i + ')" aria-label="Quitar ' + esc(v) + '" style="background:none;border:none;color:inherit;cursor:pointer;font-size:12px;padding:2px 5px">✕</button></span>')));
+  if (cgState.tipo) chips.push('<span style="display:inline-flex;align-items:center;border:1px solid var(--accent);color:var(--accent);border-radius:999px;padding:3px 5px 3px 10px;font-size:11.5px">Elemento: ' + esc(cgState.tipo) + '<button onclick="cgxFiltro_(\'tipo\',\'\')" aria-label="Quitar tipo de elemento" style="background:none;border:none;color:inherit;cursor:pointer;font-size:12px;padding:2px 5px">✕</button></span>');
+  const hay = chips.length || cgState.year || cgState.monthFrom || cgState.monthTo || cgState.venta;
+  return '<div style="border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-top:14px;background:var(--surface)"><div style="display:flex;align-items:center;margin-bottom:8px"><span style="font-size:12px;font-weight:700;flex:1">🔎 Filtros</span>' + (hay ? '<button onclick="cgLimpiarFiltros();cgxPintar_()" style="background:none;border:none;color:var(--muted);cursor:pointer;font-family:inherit;font-size:12px;text-decoration:underline">Quitar todos</button>' : '') + '</div>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px">' + sel('year', 'Año', anos) + sel('monthFrom', 'Mes desde', meses) + sel('monthTo', 'Mes hasta', meses) + sel('venta', 'Tipo de venta', [['', 'Todas'], ['alquiler', 'Alquiler'], ['produccion', 'Producción y otros']]) + lista('ejecutivas') + lista('clientes') + lista('marcas') + '</div>' +
+    (chips.length ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">' + chips.join('') + '</div>' : '') + '</div>';
+}
+function cgxFiltro_(campo, valor) {
+  cgCambiarFiltro(campo, valor);
+  Object.entries({ year: 'cgFilterYear', monthFrom: 'cgFilterMonthFrom', monthTo: 'cgFilterMonthTo', tipo: 'cgFilterTipo', venta: 'cgFilterVenta' }).forEach(([k, id]) => { const el = document.getElementById(id); if (el) el.value = cgState[k] || ''; });
+  cgxPintar_();
+}
+// Al elegir de la lista (no al teclear) se agrega de una vez; escribiendo, se agrega con Enter o al salir del campo
+function cgxEscribe_(ev, k) {
+  if (/^(insertText|insertComposition|insertFromPaste|delete)/.test(ev.inputType || '')) return;
+  if (CGX_LISTAS[k][1]().some(v => String(v) === ev.target.value)) cgxSumar_(ev.target, k);
+}
+function cgxSumar_(el, k) {
+  const t = String(el.value || '').trim().toLowerCase();
+  el.value = '';
+  if (!t) return;
+  const ops = CGX_LISTAS[k][1](), par = ops.filter(v => String(v).toLowerCase().includes(t));
+  const v = ops.find(x => String(x).trim().toLowerCase() === t) || (par.length === 1 ? par[0] : null);
+  if (v == null) { showToast(par.length ? 'Hay ' + par.length + ' que coinciden con "' + t + '": elige una de la lista' : 'No encontré "' + t + '" con los filtros actuales', 'info'); return; }
+  setTimeout(() => { // fuera del evento: al repintar se reemplaza el propio campo
+    if (!cgState[k].includes(v)) { if (k === 'ejecutivas') cgToggleEjecutiva(v); else cgToggleSeleccion(k, v); }
+    cgxPintar_();
+  }, 0);
+}
+function cgxSacar_(k, i) { const v = cgState[k][i]; if (v == null) return; if (k === 'ejecutivas') cgToggleEjecutiva(v); else cgToggleSeleccion(k, v); cgxPintar_(); }
 async function cgxExcel_() {
   const t = _cgx.tabla, b = document.getElementById('cgxBajar'); if (!t) return;
   if (b) { b.disabled = true; b.textContent = '⏳ Armando Excel…'; }
@@ -7490,7 +7529,7 @@ async function cgxExcel_() {
     for (let i = 1; i <= nc; i++) { const c = cab.getCell(i); c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1A2B4A' } }; c.alignment = { horizontal: i > nf ? 'right' : 'left', vertical: 'middle', wrapText: true }; }
     const poner = (n, ks, vs, fondo) => {
       const r = ws.getRow(n); r.values = ks.concat(vs);
-      vs.forEach((v, i) => { const c = r.getCell(nf + i + 1); if (typeof v === 'number') { c.numFmt = t.tipos[i] === 'facturas' ? '#,##0' : '"$"#,##0.00'; if (t.esT[i]) c.font = { bold: true }; } else { c.alignment = { horizontal: 'right' }; c.font = { italic: true, color: { argb: 'FF9CA3AF' } }; } });
+      vs.forEach((v, i) => { const c = r.getCell(nf + i + 1); if (typeof v === 'number') { c.numFmt = t.tipos[i] === 'facturas' ? '#,##0' : '"$"#,##0.00;-"$"#,##0.00'; if (t.esT[i]) c.font = { bold: true }; } else { c.alignment = { horizontal: 'right' }; c.font = { italic: true, color: { argb: 'FF9CA3AF' } }; } });
       if (fondo) for (let i = 1; i <= nc; i++) { const c = r.getCell(i); c.font = { bold: true }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fondo } }; }
     };
     t.filas.forEach((r, i) => poner(H + 1 + i, r.ks, r.v, r.t === 'sub' ? 'FFF3F4F6' : ''));
