@@ -4679,14 +4679,24 @@ function qzCambiarMesWallet() {
   qzCargarWallet();
 }
 
-async function qzCargarWallet() {
-  const board = document.getElementById('qzWalletBoard');
-  if (board) board.innerHTML = '<div class="empty"><p>Cargando wallet...</p></div>';
+// (2026-12-21) Al volver de Cobranza/Liquidación se pinta al instante lo último cargado de ese mes
+// y se actualiza por detrás (antes se volvía a pedir todo y tardaba segundos).
+let _qzWalletClave = '', _qzWalletN = 0;
+async function qzCargarWallet(modo) {
+  const board = document.getElementById('qzWalletBoard'), clave = (_usuarioActual || '') + '|' + qzWalletMes + '|' + (qzEsAdmin() ? qzWalletVerComo : '');
+  const rapido = modo === 'cache' && qzWalletData && _qzWalletClave === clave, n = ++_qzWalletN;
+  if (rapido) qzPintarWallet();
+  else if (board) board.innerHTML = '<div class="empty"><p>Cargando wallet...</p></div>';
   try {
     const json = await fetchJsonGet(API_URL + '?action=qzGetWalletMes&mes=' + encodeURIComponent(qzWalletMes) + (qzEsAdmin() && qzWalletVerComo ? '&verComo=' + encodeURIComponent(qzWalletVerComo) : ''));
     if (!json.ok) throw new Error(json.error || 'Error al cargar');
-    qzWalletData = json;
+    if (n !== _qzWalletN) return; // llegó tarde: ya se pidió otro mes
+    const igual = rapido && JSON.stringify(json) === JSON.stringify(qzWalletData);
+    qzWalletData = json; _qzWalletClave = clave;
+    if (igual) return;
   } catch (e) {
+    if (n !== _qzWalletN) return;
+    if (rapido) return; // se queda lo que ya se ve
     if (board) board.innerHTML = '<div class="empty"><p>⚠️ No se pudo cargar el wallet: ' + esc(e.message) + '</p>' +
       '<button onclick="qzCargarWallet()" style="margin-top:10px;background:rgba(245,158,11,.12);border:1px solid var(--accent);border-radius:8px;color:var(--accent);font-weight:800;font-size:12px;padding:8px 14px;cursor:pointer">🔄 Reintentar</button></div>';
     return;
@@ -5861,7 +5871,7 @@ function renderWallet(container) {
       '<div id="qzWalletComisionesPanel"></div>' +
       '<div id="qzWalletBoard"><div class="empty"><p>Cargando wallet...</p></div></div>' +
     '</div>';
-  if (_cbw.on) cbwCargar_(); else qzCargarWallet();
+  if (_cbw.on) cbwCargar_(); else qzCargarWallet('cache');
 }
 
 // Cajones de % editables por tipo, y el botón de recalcular — solo
