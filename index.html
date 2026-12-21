@@ -4743,7 +4743,15 @@ function qzDetenerProgresoWallet(completado) {
   if (texto) texto.textContent = 'Listo';
 }
 
+let _qzCongelando = false;
 async function qzCongelarWalletMesUI(forzar) {
+  if (_qzCongelando) { showToast('⏳ Ya se está calculando, espera a que termine', 'info'); return; }
+  _qzCongelando = true;
+  const pintar = on => { const b = document.getElementById('qzBtnRecalcularArriba'); if (b) { b.disabled = on; b.style.opacity = on ? '.5' : ''; b.textContent = on ? '⏳ Calculando…' : '🔄 Recalcular'; } };
+  pintar(true);
+  try { await qzCongelarWalletMesPaso_(forzar); } finally { _qzCongelando = false; pintar(false); }
+}
+async function qzCongelarWalletMesPaso_(forzar) {
   const btn = document.getElementById('qzBtnCongelarWallet');
   if (btn) { btn.disabled = true; btn.textContent = '⏳ Calculando...'; }
   // Si el mes ya está congelado y todavía no confirmaste el reemplazo,
@@ -4757,7 +4765,7 @@ async function qzCongelarWalletMesUI(forzar) {
     if (!json.ok && json.yaCongelado) {
       if (btn) { btn.disabled = false; btn.textContent = '❄️ Congelar este mes'; }
       if (confirm('Este mes ya está congelado. ¿Seguro que quieres recalcularlo y reemplazar los montos guardados?')) {
-        await qzCongelarWalletMesUI(true);
+        await qzCongelarWalletMesPaso_(true);
       }
       return;
     }
