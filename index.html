@@ -7229,6 +7229,243 @@ function cgExportarCsv() {
   URL.revokeObjectURL(url);
 }
 
+// ══════════════════════════════════════════════════════════════
+//  (2026-12-21) EXPORTAR A MEDIDA (prefijo cgx) — tabla dinámica de Comercial General
+//  Usa las filas ya filtradas en pantalla. Las comisiones solo las ve Jorge (el servidor también lo exige).
+// ══════════════════════════════════════════════════════════════
+const CGX_FILAS = {
+  ejecutiva: ['Ejecutiva', d => d['Ejecutiva'] || 'Sin ejecutiva'],
+  vendio: ['Vendió', d => cgTitleCase_(d['Vendió']) || d['Ejecutiva'] || 'Sin dato'],
+  cliente: ['Agencia o cliente', d => cgNormal(d['Cliente']) || 'Sin cliente'],
+  marca: ['Marca', d => cgNormal(d['Marca']) || cgNormal(d['Cliente']) || 'Sin marca'],
+  venta: ['Tipo de venta', d => cgTipoVentaDe_(d['Tipo de Elemento']) === 'alquiler' ? 'Alquiler' : 'Producción y otros'],
+  tipo: ['Tipo de elemento', d => cgNormal(d['Tipo de Elemento']) || 'Sin tipo'],
+  factura: ['N.º de factura', d => cgNormal(cgFacturaKey(d)) || 'Sin número']
+};
+const CGX_PER = { total: 'Solo total', mes: 'Por mes', trim: 'Por trimestre', ano: 'Por año' };
+const CGX_VAL = { bruto: 'Bruto', neto: 'Neto', agencia: 'Comisión de agencia', despues: 'Neto después de agencia', ejecutiva: 'Comisión de ejecutiva', facturas: 'N.º de facturas' };
+const CGX_PRIV = ['agencia', 'despues', 'ejecutiva'];
+const CGX_BASE = [
+  { n: 'Marcas por mes', f: ['marca', 'ejecutiva'], p: 'mes', v: ['neto'] },
+  { n: 'Comisiones por ejecutiva', f: ['vendio', 'marca'], p: 'total', v: ['neto', 'agencia', 'ejecutiva'] },
+  { n: 'Agencias', f: ['cliente'], p: 'total', v: ['bruto', 'agencia', 'despues'] },
+  { n: 'Ejecutivas por año', f: ['ejecutiva'], p: 'ano', v: ['bruto', 'neto', 'facturas'] }
+];
+let _cgx = { f: ['marca', 'ejecutiva'], p: 'mes', v: ['neto'], orden: 'mayor', sub: false, base: null, com: null, info: null, cargando: false, err: '', tabla: null };
+
+function cgxVals_() { return Object.keys(CGX_VAL).filter(k => qzEsAdmin() || !CGX_PRIV.includes(k)); }
+function cgxClavePl_() { return 'zz_cgx_plantillas_' + String(_usuarioActual || '').toUpperCase(); }
+function cgxMias_() { try { const a = JSON.parse(localStorage.getItem(cgxClavePl_()) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+function cgxPlantillas_() {
+  const ok = cgxVals_();
+  return CGX_BASE.concat(cgxMias_().map(x => Object.assign({ mia: true }, x))).filter(x => x.v.every(v => ok.includes(v)) && x.f.every(f => CGX_FILAS[f]) && CGX_PER[x.p]);
+}
+function cgxAbrir() {
+  if (!cgDataCache) { showToast('Espera a que cargue la facturación', 'info'); return; }
+  cgxCerrar();
+  _cgx.v = _cgx.v.filter(v => cgxVals_().includes(v));
+  const m = document.createElement('div');
+  m.id = 'cgxModal';
+  m.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px';
+  m.innerHTML = '<div role="dialog" aria-label="Exportar a medida" id="cgxCaja" style="width:1240px;max-width:100%;max-height:94vh;overflow:auto;background:var(--bg);border:1px solid var(--border);border-radius:14px;padding:18px;font-family:\'Space Grotesk\',sans-serif;color:var(--text)"></div>';
+  m.addEventListener('click', e => { if (e.target === m) cgxCerrar(); });
+  document.body.appendChild(m);
+  cgxPintar_();
+}
+function cgxCerrar() { const m = document.getElementById('cgxModal'); if (m) m.remove(); }
+function cgxTocar_(que, k) {
+  if (que === 'p') _cgx.p = k;
+  else {
+    const a = _cgx[que], i = a.indexOf(k);
+    if (i < 0) a.push(k); else a.splice(i, 1);
+    if (que === 'v') a.sort((x, y) => Object.keys(CGX_VAL).indexOf(x) - Object.keys(CGX_VAL).indexOf(y));
+  }
+  cgxPintar_();
+}
+function cgxUsar_(i) { const x = cgxPlantillas_()[i]; if (!x) return; _cgx.f = x.f.slice(); _cgx.p = x.p; _cgx.v = x.v.slice(); cgxPintar_(); }
+function cgxGuardarPl_() {
+  if (!_cgx.f.length || !_cgx.v.length) { showToast('Elige al menos una fila y un valor', 'info'); return; }
+  const n = (prompt('Nombre de la plantilla') || '').trim().slice(0, 40);
+  if (!n) return;
+  const a = cgxMias_().filter(x => x.n !== n); a.push({ n, f: _cgx.f, p: _cgx.p, v: _cgx.v });
+  try { localStorage.setItem(cgxClavePl_(), JSON.stringify(a)); showToast('✅ Plantilla guardada en este navegador', 'success'); } catch (e) { showToast('❌ No se pudo guardar la plantilla', 'error'); }
+  cgxPintar_();
+}
+function cgxBorrarPl_(i) {
+  const x = cgxPlantillas_()[i];
+  if (!x || !x.mia || !confirm('¿Borrar la plantilla "' + x.n + '"?')) return;
+  try { localStorage.setItem(cgxClavePl_(), JSON.stringify(cgxMias_().filter(y => y.n !== x.n))); } catch (e) {}
+  cgxPintar_();
+}
+// Misma firma que cgxFirma_ en Code.gs
+function cgxFirmaFila_(d) { return String(d['Comprobante'] || d['N Documento'] || '').trim().slice(-9) + '|' + Math.round(cgNum(d, 'Neto (Stotal)') * 100); }
+async function cgxCargarCom_() {
+  if (_cgx.cargando) return;
+  _cgx.cargando = true; _cgx.err = '';
+  try {
+    for (let intento = 0; ; intento++) {
+      const base = cgDataCache, r = await cfgPost_({ action: 'cgComisiones' });
+      if (base === cgDataCache && r.s.length === base.length && base.every((d, i) => cgxFirmaFila_(d) === r.s[i])) {
+        _cgx.com = new Map(base.map((d, i) => [d, { p: r.p[i], c: r.c[i] }]));
+        _cgx.info = { agencias: new Set(r.agencias), sueltas: r.sueltas, fuera: r.fuera }; _cgx.base = base;
+        break;
+      }
+      if (intento) throw new Error('La facturación cambió mientras se calculaba. Pulsa "Actualizar datos" y vuelve a intentar.');
+      await cgCargarDatosUnaVez_(false); // la copia del navegador estaba atrasada: se baja la vigente
+      cgRepintarTodo();
+    }
+  } catch (e) { _cgx.err = e.message; }
+  _cgx.cargando = false;
+  cgxPintar_();
+}
+function cgxPeriodo_(d) {
+  const a = Number(d['Año']) || 0, m = Number(d['Mes']) || 0;
+  if (_cgx.p === 'mes') return [a * 100 + m, (cgMesLabel(m) || 'Sin mes') + ' ' + a];
+  if (_cgx.p === 'trim') { const t = Math.ceil(m / 3); return [a * 10 + t, 'T' + t + ' ' + a]; }
+  if (_cgx.p === 'ano') return [a, String(a)];
+  return [0, 'Total'];
+}
+// Lo que aporta una línea: la comisión de agencia sale del bruto, como en el Wallet (si no hay bruto, del neto)
+function cgxLinea_(d, com) {
+  const neto = cgNum(d, 'Neto (Stotal)'), b = d['Bruto (PBase)'], bruto = cgNum(d, 'Bruto (PBase)');
+  const x = com && com.get(d), base = (b === '' || b == null || isNaN(Number(b))) ? neto : bruto, p = x ? x.p : 0;
+  return { bruto, neto, agencia: base * p, despues: p ? base * (1 - p) : neto, ejecutiva: x ? x.c : 0 };
+}
+function cgxNuevo_() { return { bruto: 0, neto: 0, agencia: 0, despues: 0, ejecutiva: 0, hay: 0, falta: 0, fac: new Set() }; }
+function cgxCalcular_(data, com) {
+  const campos = _cgx.f.map(k => CGX_FILAS[k][1]), pers = new Map(), grupos = new Map(), subs = new Map(), total = new Map(), sinCalc = new Set();
+  const sumar = (m, k, l, fac) => {
+    let o = m.get(k); if (!o) m.set(k, o = cgxNuevo_());
+    o.bruto += l.bruto; o.neto += l.neto; o.agencia += l.agencia; o.despues += l.despues;
+    if (l.ejecutiva == null) o.falta++; else { o.ejecutiva += l.ejecutiva; o.hay++; }
+    if (fac) o.fac.add(fac);
+  };
+  data.forEach(d => {
+    const ks = campos.map(f => f(d)), k = JSON.stringify(ks), [pk, pn] = cgxPeriodo_(d), l = cgxLinea_(d, com), fac = cgFacturaKey(d);
+    pers.set(pk, pn);
+    if (l.ejecutiva == null) sinCalc.add((Number(d['Año']) || 0) * 100 + (Number(d['Mes']) || 0));
+    if (!grupos.has(k)) grupos.set(k, { ks, c: new Map() });
+    if (!subs.has(ks[0])) subs.set(ks[0], new Map());
+    [grupos.get(k).c, subs.get(ks[0]), total].forEach(m => { sumar(m, pk, l, fac); sumar(m, 'T', l, fac); });
+  });
+  const cols = [...pers.keys()].sort((a, b) => a - b).map(k => [k, pers.get(k)]);
+  const periodos = _cgx.p === 'total' ? [['T', 'Total']] : cols.length > 1 ? cols.concat([['T', 'Total']]) : cols;
+  const v0 = _cgx.v[0], peso = m => { const o = m.get('T'); return v0 === 'facturas' ? o.fac.size : o[v0]; };
+  const alfa = (a, b) => String(a).localeCompare(String(b), 'es', { numeric: true });
+  const filas = [...grupos.values()].sort((a, b) => {
+    if (_cgx.orden === 'mayor') {
+      if (a.ks[0] !== b.ks[0]) return (peso(subs.get(b.ks[0])) - peso(subs.get(a.ks[0]))) || alfa(a.ks[0], b.ks[0]);
+      return peso(b.c) - peso(a.c);
+    }
+    for (let i = 0; i < a.ks.length; i++) { const r = alfa(a.ks[i], b.ks[i]); if (r) return r; }
+    return 0;
+  });
+  const val = (m, pk, v) => {
+    const o = m.get(pk);
+    if (!o) return null;
+    if (v === 'facturas') return o.fac.size;
+    if (v === 'ejecutiva' && o.falta && !o.hay) return 'sin calcular';
+    return Math.round(o[v] * 100) / 100;
+  };
+  const vals = m => [].concat(...periodos.map(([pk]) => _cgx.v.map(v => val(m, pk, v))));
+  const out = [];
+  filas.forEach((g, i) => {
+    out.push({ t: 'fila', ks: g.ks, v: vals(g.c) });
+    if (_cgx.sub && _cgx.f.length > 1 && (i === filas.length - 1 || filas[i + 1].ks[0] !== g.ks[0])) out.push({ t: 'sub', ks: g.ks.map((x, j) => j ? '' : 'Subtotal ' + x), v: vals(subs.get(g.ks[0])) });
+  });
+  const cab = _cgx.f.map(k => CGX_FILAS[k][0]);
+  const cabV = [].concat(...periodos.map(([, n]) => _cgx.v.map(v => periodos.length === 1 && _cgx.p === 'total' ? CGX_VAL[v] : _cgx.v.length > 1 ? n + ' · ' + CGX_VAL[v] : n)));
+  const tipos = [].concat(...periodos.map(() => _cgx.v.slice()));
+  return { cab, cabV, tipos, filas: out, n: filas.length, total: vals(total), sinCalc: [...sinCalc].sort((a, b) => a - b) };
+}
+function cgxNotas_(data, t) {
+  const n = [], pide = k => _cgx.v.includes(k), money = x => '$' + x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (_cgx.v.length === 1) n.push('Valor mostrado: ' + CGX_VAL[_cgx.v[0]] + '.');
+  if (pide('agencia') || pide('despues')) {
+    n.push('Comisión de agencia = bruto de alquiler × el % actual de la agencia (comisión + over), igual que en el Wallet. Neto después de agencia = bruto menos esa comisión; sin agencia, es el neto.');
+    // No hay forma segura de saber si un cliente es agencia: varias marcas es el indicio que se avisa.
+    const mk = {};
+    data.forEach(d => { const c = cgNormal(d['Cliente']); if (c && cgEsTipoAlquiler_(d['Tipo de Elemento']) && !_cgx.info.agencias.has(c.toUpperCase())) (mk[c] = mk[c] || new Set()).add(cgNormal(d['Marca']).toUpperCase()); });
+    const sos = Object.keys(mk).filter(c => mk[c].size >= 3).sort((a, b) => mk[b].size - mk[a].size);
+    if (sos.length) n.push('Revisa si son agencias: tienen 3 o más marcas y no están en tu tabla, así que salen sin comisión de agencia: ' + sos.slice(0, 8).join(', ') + (sos.length > 8 ? ' y ' + (sos.length - 8) + ' más' : '') + '.');
+  }
+  if (pide('ejecutiva')) {
+    const mes = k => cgMesLabel(k % 100) + ' ' + Math.floor(k / 100), s = t.sinCalc;
+    n.push('La comisión de ejecutiva sale del Wallet y corresponde a quien vendió (columna "Vendió").');
+    if (s.length) n.push('Meses sin calcular en el Wallet, no suman comisión de ejecutiva: ' + (s.length > 8 ? s.length + ' meses, entre ' + mes(s[0]) + ' y ' + mes(s[s.length - 1]) : s.map(mes).join(', ')) + '.');
+    const enData = new Set(data.map(d => (Number(d['Año']) || 0) + '-' + String(Number(d['Mes']) || 0).padStart(2, '0')));
+    const fu = [...new Set([].concat(...Object.keys(_cgx.info.fuera).filter(m => enData.has(m)).map(m => _cgx.info.fuera[m]).concat([[]])))].map(cgTitleCase_);
+    const vis = new Set(data.map(d => CGX_FILAS.vendio[1](d))), fu2 = [...new Set(fu)].filter(x => vis.has(x));
+    if (fu2.length) n.push('El Wallet no calcula comisión para: ' + fu2.slice(0, 8).join(', ') + (fu2.length > 8 ? ' y ' + (fu2.length - 8) + ' más' : '') + '. Salen en 0.');
+    const su = _cgx.info.sueltas.filter(x => enData.has(x.mes));
+    if (su.length) n.push('Hay ' + money(su.reduce((a, x) => a + x.monto, 0)) + ' de comisión en el Wallet (' + su.length + (su.length === 1 ? ' marca' : ' marcas') + ') sin factura que coincida; no está en esta tabla.');
+  }
+  return n;
+}
+function cgxFmt_(v, tipo) { return v == null ? '–' : typeof v === 'string' ? v : tipo === 'facturas' ? v.toLocaleString('en-US') : '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function cgxPintar_() {
+  const caja = document.getElementById('cgxCaja'); if (!caja) return;
+  const y = caja.scrollTop, on = ';border-color:var(--accent);color:var(--accent)', q = s => '<div style="font-size:11.5px;color:var(--muted);margin:12px 0 6px">' + s + '</div>', fl = h => '<div style="display:flex;flex-wrap:wrap;gap:6px">' + h + '</div>';
+  const chip = (que, k, txt, act) => '<button aria-pressed="' + act + '" onclick="cgxTocar_(\'' + que + '\',\'' + k + '\')" style="' + PP_BTN + (act ? on : '') + '">' + txt + '</button>';
+  const pls = cgxPlantillas_();
+  let h = '<div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1"><div style="font-size:16px;font-weight:800">📊 Exportar a medida</div><div style="font-size:12px;color:var(--muted);margin-top:3px">Usa los filtros de Comercial General: ' + esc(cgResumenFiltros_()) + '</div></div><button onclick="cgxCerrar()" aria-label="Cerrar" style="' + PP_BTN + '">✕</button></div>';
+  h += q('Plantillas') + fl(pls.map((x, i) => { const act = x.f.join() === _cgx.f.join() && x.p === _cgx.p && x.v.join() === _cgx.v.join(); return '<span style="display:inline-flex"><button aria-pressed="' + act + '" onclick="cgxUsar_(' + i + ')" style="' + PP_BTN + (act ? on : '') + '">' + esc(x.n) + '</button>' + (x.mia ? '<button onclick="cgxBorrarPl_(' + i + ')" aria-label="Borrar plantilla ' + esc(x.n) + '" style="' + PP_BTN + ';padding-left:7px;padding-right:7px;color:var(--muted)">✕</button>' : '') + '</span>'; }).join('') + '<button onclick="cgxGuardarPl_()" style="' + PP_BTN + ';border-style:dashed">+ Guardar esta</button>');
+  h += q('Filas, en el orden en que las tocas') + fl(Object.keys(CGX_FILAS).map(k => { const i = _cgx.f.indexOf(k); return chip('f', k, (i >= 0 ? (i + 1) + '. ' : '') + CGX_FILAS[k][0], i >= 0); }).join(''));
+  h += q('Periodo') + fl(Object.keys(CGX_PER).map(k => chip('p', k, CGX_PER[k], _cgx.p === k)).join(''));
+  h += q('Valores') + fl(cgxVals_().map(k => chip('v', k, CGX_VAL[k] + (CGX_PRIV.includes(k) ? ' 🔒' : ''), _cgx.v.includes(k))).join('')) + (qzEsAdmin() ? '<div style="font-size:11px;color:var(--muted);margin-top:5px">🔒 Solo lo ves tú.</div>' : '');
+  h += '<div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:14px 0 8px"><label style="font-size:12px">Orden <select onchange="_cgx.orden=this.value;cgxPintar_()" style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:6px 8px;font-size:12px;font-family:inherit"><option value="mayor">De mayor a menor</option><option value="alfa"' + (_cgx.orden === 'alfa' ? ' selected' : '') + '>Alfabético</option></select></label>' +
+    (_cgx.f.length > 1 ? '<label style="font-size:12px;cursor:pointer"><input type="checkbox"' + (_cgx.sub ? ' checked' : '') + ' onchange="_cgx.sub=this.checked;cgxPintar_()"> Subtotales por ' + esc(CGX_FILAS[_cgx.f[0]][0].toLowerCase()) + '</label>' : '') + '<span style="flex:1"></span>';
+  const fin = (bot, cuerpo) => { caja.innerHTML = h + bot + '</div>' + cuerpo; caja.scrollTop = y; };
+  const aviso = (t, extra) => fin('', '<div style="' + PP_CARD + ';text-align:center;color:var(--muted);padding:26px">' + t + (extra || '') + '</div>');
+  _cgx.tabla = null;
+  if (!_cgx.f.length) return aviso('Elige al menos una fila.');
+  if (!_cgx.v.length) return aviso('Elige al menos un valor.');
+  const data = cgGetFilteredData();
+  if (!data.length) return aviso('No hay facturas con los filtros actuales.');
+  const priv = _cgx.v.some(v => CGX_PRIV.includes(v));
+  if (priv && _cgx.base !== cgDataCache) {
+    if (_cgx.err) return aviso('⚠️ ' + esc(_cgx.err), '<br><button onclick="_cgx.err=\'\';cgxPintar_()" style="' + PP_BTN + ';margin-top:10px">Reintentar</button>');
+    aviso('⏳ Calculando comisiones…'); cgxCargarCom_(); return;
+  }
+  const t = cgxCalcular_(data, priv ? _cgx.com : null), MAX = 150;
+  t.notas = cgxNotas_(data, t); _cgx.tabla = t;
+  const nf = t.cab.length, der = ';text-align:right;font-family:\'DM Mono\',monospace';
+  const fila = r => '<tr' + (r.t === 'sub' ? ' style="font-weight:700;background:var(--surface2)"' : '') + '>' + r.ks.map(k => '<td style="' + PP_TD + '">' + esc(k) + '</td>').join('') + r.v.map((v, i) => '<td style="' + PP_TD + der + (typeof v === 'string' || v == null ? ';color:var(--muted)' : '') + '">' + cgxFmt_(v, t.tipos[i]) + '</td>').join('') + '</tr>';
+  fin('<button id="cgxBajar" onclick="cgxExcel_()" style="' + PP_BTN_PRI + '">⬇ Descargar Excel</button>',
+    '<div style="' + PP_CARD + ';padding:4px 6px;overflow:auto;max-height:46vh"><table style="width:100%;border-collapse:collapse"><thead><tr>' + t.cab.map(c => '<th style="' + PP_TH + '">' + esc(c) + '</th>').join('') + t.cabV.map(c => '<th style="' + PP_TH + ';text-align:right;white-space:nowrap">' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' +
+    '<tr style="font-weight:800;background:var(--surface2)"><td style="' + PP_TD + '"' + (nf > 1 ? ' colspan="' + nf + '"' : '') + '>Total</td>' + t.total.map((v, i) => '<td style="' + PP_TD + der + ';color:var(--accent)">' + cgxFmt_(v, t.tipos[i]) + '</td>').join('') + '</tr>' + t.filas.slice(0, MAX).map(fila).join('') + '</tbody></table></div>' +
+    '<div style="font-size:11.5px;color:var(--muted);line-height:1.6">' + t.n.toLocaleString('en-US') + (t.n === 1 ? ' fila' : ' filas') + (t.filas.length > MAX ? '. Aquí ves las primeras ' + MAX + '; el Excel las trae todas' : '') + '.' + t.notas.map(n => '<br>• ' + esc(n)).join('') + '</div>');
+}
+async function cgxExcel_() {
+  const t = _cgx.tabla, b = document.getElementById('cgxBajar'); if (!t) return;
+  if (b) { b.disabled = true; b.textContent = '⏳ Armando Excel…'; }
+  const filtros = cgResumenFiltros_();
+  try {
+    if (typeof ExcelJS === 'undefined') await cargarScript_(['https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js']);
+    const wb = new ExcelJS.Workbook(), nf = t.cab.length, nc = nf + t.cabV.length, H = 4;
+    const ws = wb.addWorksheet('Comercial General', { views: [{ state: 'frozen', xSplit: nf, ySplit: H }] });
+    ws.columns = t.cab.map((c, i) => ({ width: Math.min(46, Math.max(14, c.length + 4, ...t.filas.map(r => String(r.ks[i]).length + 2))) })).concat(t.cabV.map(c => ({ width: Math.max(15, Math.min(34, c.length + 3)) })));
+    ws.getCell(1, 1).value = 'Comercial General · ' + _cgx.v.map(v => CGX_VAL[v]).join(', '); ws.getCell(1, 1).font = { bold: true, size: 14 };
+    ws.getCell(2, 1).value = 'Filtros: ' + filtros + '   ·   Generado: ' + fechaLocalISO_(); ws.getCell(2, 1).font = { color: { argb: 'FF6B7280' }, size: 10 };
+    const cab = ws.getRow(H); cab.values = t.cab.concat(t.cabV);
+    for (let i = 1; i <= nc; i++) { const c = cab.getCell(i); c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1A2B4A' } }; c.alignment = { horizontal: i > nf ? 'right' : 'left', vertical: 'middle', wrapText: true }; }
+    const poner = (n, ks, vs, fondo) => {
+      const r = ws.getRow(n); r.values = ks.concat(vs);
+      vs.forEach((v, i) => { const c = r.getCell(nf + i + 1); if (typeof v === 'number') c.numFmt = t.tipos[i] === 'facturas' ? '#,##0' : '"$"#,##0.00'; else { c.alignment = { horizontal: 'right' }; c.font = { italic: true, color: { argb: 'FF9CA3AF' } }; } });
+      if (fondo) for (let i = 1; i <= nc; i++) { const c = r.getCell(i); c.font = { bold: true }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fondo } }; }
+    };
+    t.filas.forEach((r, i) => poner(H + 1 + i, r.ks, r.v, r.t === 'sub' ? 'FFF3F4F6' : ''));
+    const ult = H + t.filas.length;
+    poner(ult + 1, t.cab.map((c, i) => i ? '' : 'Total'), t.total, 'FFFDE8D7');
+    if (!t.filas.some(r => r.t === 'sub')) ws.autoFilter = { from: { row: H, column: 1 }, to: { row: ult, column: nc } };
+    t.notas.forEach((n, i) => { const c = ws.getCell(ult + 3 + i, 1); c.value = n; c.font = { size: 10, color: { argb: 'FF6B7280' } }; });
+    const buf = await wb.xlsx.writeBuffer();
+    descargarBlob_(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'ZAZANEXUS_Comercial_' + fechaLocalISO_() + '.xlsx');
+    showToast('✅ Excel listo: ' + t.n.toLocaleString('es-EC') + ' filas', 'success');
+  } catch (e) { showToast('❌ No se pudo armar el Excel: ' + ((e && e.message) || 'revisa tu conexión'), 'error'); }
+  const b2 = document.getElementById('cgxBajar'); if (b2) { b2.disabled = false; b2.textContent = '⬇ Descargar Excel'; }
+}
+
 // Descripción legible de los filtros activos — se imprime en la
 // portada del PPT para que quede claro con qué corte se generó el
 // reporte, sin tener que adivinarlo mirando los números.
@@ -7425,6 +7662,7 @@ async function renderComercialGeneral(container) {
       '<div class="cg-filter-group" style="margin-left:auto;flex-direction:row;gap:8px">' +
         '<button id="cgBtnActualizar" onclick="cgActualizarDatos()" style="background:rgba(59,130,246,.08);border:1px solid var(--blue);color:var(--blue);border-radius:8px;padding:8px 12px;font-size:12px;font-weight:700;cursor:pointer">🔄 Actualizar datos</button>' +
         '<button onclick="cgLimpiarFiltros()" style="background:transparent;border:1px dashed var(--border);color:var(--muted);border-radius:8px;padding:8px 12px;font-size:12px;cursor:pointer">Limpiar filtros</button>' +
+        '<button onclick="cgxAbrir()" style="background:rgba(245,158,11,.12);border:1px solid var(--accent);color:var(--accent);border-radius:8px;padding:8px 12px;font-size:12px;font-weight:700;cursor:pointer">📊 Exportar a medida</button>' +
         '<button onclick="cgExportarCsv()" style="background:rgba(74,222,128,.08);border:1px solid var(--green);color:var(--green);border-radius:8px;padding:8px 12px;font-size:12px;font-weight:700;cursor:pointer">⬇ Exportar CSV</button>' +
         '<button id="cgBtnExportarPPT" onclick="cgExportarPPT()" style="background:rgba(245,158,11,.08);border:1px solid var(--accent);color:var(--accent);border-radius:8px;padding:8px 12px;font-size:12px;font-weight:700;cursor:pointer">📥 Exportar PPT</button>' +
       '</div>' +
