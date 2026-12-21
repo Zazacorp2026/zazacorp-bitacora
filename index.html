@@ -1802,6 +1802,11 @@ function cbwEstado_(f, d) {
   }
   return [f.cod, 'gray'];
 }
+function cbwTipo_(f) {
+  const t = f.tipos || {}, ks = Object.keys(t);
+  if (!ks.length) return '<span style="color:var(--muted)">—</span>';
+  return ks.map(k => { const p = t[k].slice().sort().map(n => String(Math.round(n * 10000) / 100).replace('.', ',') + '%').join(' / '); return ppPill_(k + (p ? ' · ' + p : ''), k === 'Alquiler' ? 'blue' : 'yellow'); }).join(' ');
+}
 const CBW_FILTROS = {
   TODAS: ['Todas', () => true],
   GESTION: ['Para cobrar', f => ['EN_GRACIA', 'VENCIDA', 'FALTA_REPORTE'].includes(f.cod) || (f.cod === 'EN_PLAZO' && f.dias >= -14)],
@@ -1832,15 +1837,17 @@ function cbwPintar_() {
   if (conCom.length) {
     const s = e => conCom.filter(f => f.est === e), t = e => s(e).reduce((a, f) => a + f.com, 0);
     const c = (l, e, col, sub) => ppKpi_(l, m2(t(e)), s(e).length + ' facturas · ' + sub, col);
+    const tot = conCom.reduce((a, f) => a + f.com, 0), prod = conCom.reduce((a, f) => a + (f.comProd || 0), 0);
+    const totalW = ppKpi_('Total del Wallet', m2(tot), prod ? 'alquiler ' + m2(tot - prod) + ' · producción ' + m2(prod) : 'suma de los otros cuadros', 'var(--accent)');
     h += (jefe ? '<div style="font-size:11.5px;color:var(--muted);margin-bottom:6px">Comisión de ' + esc([...new Set(conCom.map(f => f.ej))].join(', ')) + '</div>' : '') +
-      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px">' + c('Ganada', 'GANADA', '#10b981', 'cobradas dentro del límite') + c('Por ganar', 'POR_GANAR', '#60a5fa', 'todavía a tiempo') + c('Perdida', 'PERDIDA', '#ef4444', 'fuera de plazo') + c('Por confirmar', 'CONFIRMAR', '', 'falta un dato') + '</div>';
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px">' + totalW + c('Ganada', 'GANADA', '#10b981', 'cobradas dentro del límite') + c('Por ganar', 'POR_GANAR', '#60a5fa', 'todavía a tiempo') + c('Perdida', 'PERDIDA', '#ef4444', 'fuera de plazo') + c('Por confirmar', 'CONFIRMAR', '', 'falta un dato') + '</div>';
   }
   h += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">' + Object.keys(CBW_FILTROS).map(k => '<button onclick="_cbw.filtro=\'' + k + '\';_cbw.todas=false;cbwPintar_()" style="' + PP_BTN + (k === _cbw.filtro ? ';border-color:var(--accent);color:var(--accent)' : '') + '">' + CBW_FILTROS[k][0] + ' (' + base.filter(CBW_FILTROS[k][1]).length + ')</button>').join('') + '</div>';
   const orden = f => ['EN_GRACIA', 'FALTA_REPORTE', 'EN_PLAZO', 'VENCIDA', 'SIN_PLAZO', 'CERRADA', 'SIN_FACTURA', 'COBRADA_TARDE', 'COBRADA_GRACIA', 'COBRADA'].indexOf(f.cod);
   const lista = base.filter(CBW_FILTROS[_cbw.filtro][1]).sort((a, b) => (orden(a) - orden(b)) || (a.vence < b.vence ? -1 : a.vence > b.vence ? 1 : 0));
   const ver = _cbw.todas ? lista : lista.slice(0, 60);
-  const cols = ['Factura'].concat(jefe ? ['Ejecutiva'] : [], ['Cliente', 'Marca', 'Neto', 'Saldo por cobrar'], conCom.length ? ['Comisión'] : [], ['Vence', 'Estado'], admin ? [''] : []);
-  const der = { 'Neto': 1, 'Saldo por cobrar': 1, 'Comisión': 1 }, mono = ';font-family:\'DM Mono\',monospace';
+  const cols = ['Factura'].concat(jefe ? ['Ejecutiva'] : [], ['Cliente', 'Marca', 'Neto sin IVA', 'Saldo con IVA'], conCom.length ? ['Comisión'] : [], ['Vence', 'Estado', conCom.length ? 'Tipo y %' : 'Tipo'], admin ? [''] : []);
+  const der = { 'Neto sin IVA': 1, 'Saldo con IVA': 1, 'Comisión': 1 }, mono = ';font-family:\'DM Mono\',monospace';
   h += '<div style="' + PP_CARD + ';padding:4px 6px;overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr>' + cols.map(t => '<th style="' + PP_TH + (der[t] ? ';text-align:right' : '') + '">' + t + '</th>').join('') + '</tr></thead><tbody>' +
     (ver.map(f => {
       const e = cbwEstado_(f, d), marcable = admin && /^\d{3}-/.test(f.factura) && (f.manual || !f.pago);
@@ -1848,9 +1855,10 @@ function cbwPintar_() {
         '<td style="' + PP_TD + ';white-space:normal;min-width:150px"><b>' + esc(f.cliente) + '</b></td><td style="' + PP_TD + ';white-space:normal;min-width:110px;font-size:11.5px;color:var(--muted)">' + esc(f.marcas) + '</td><td style="' + PP_TD + mono + ';text-align:right">' + m2(f.neto) + '</td>' +
         '<td style="' + PP_TD + mono + ';text-align:right">' + (f.saldo == null ? '<span title="No aparece en el reporte de cobros" style="color:var(--muted)">sin cobros</span>' : m2(f.saldo)) + '</td>' +
         (conCom.length ? '<td style="' + PP_TD + mono + ';text-align:right">' + (f.com == null ? '—' : m2(f.com)) + '</td>' : '') +
-        '<td style="' + PP_TD + ';font-size:11.5px">' + (f.vence ? ppFechaCorta_(f.vence) : '—') + '</td><td style="' + PP_TD + '">' + ppPill_(e[0], e[1]) + (f.manual ? ' <span title="' + esc(f.manual) + '" style="font-size:11px;color:var(--muted)">✍ a mano</span>' : '') + '</td>' +
+        '<td style="' + PP_TD + ';font-size:11.5px">' + (f.vence ? ppFechaCorta_(f.vence) : '—') + '</td><td style="' + PP_TD + '">' + ppPill_(e[0], e[1]) + (f.manual ? ' <span title="' + esc(f.manual) + '" style="font-size:11px;color:var(--muted)">✍ a mano</span>' : '') + '</td><td style="' + PP_TD + '">' + cbwTipo_(f) + '</td>' +
         (admin ? '<td style="' + PP_TD + '">' + (marcable ? '<button onclick="cbwMarcar_(\'' + esc(f.factura) + '\',' + (f.manual ? 'true' : 'false') + ')" style="' + PP_BTN + ';padding:4px 9px;font-size:11px">' + (f.manual ? 'Quitar marca' : 'Marcar cobrada') + '</button>' : '') + '</td>' : '') + '</tr>';
     }).join('') || '<tr><td colspan="' + cols.length + '" style="' + PP_TD + ';text-align:center;color:var(--muted)">Nada con este filtro</td></tr>') + '</tbody></table></div>';
+  h += '<div style="font-size:11px;color:var(--muted);margin-bottom:10px">Saldo con IVA = lo que falta cobrar en SAP: neto + IVA, menos retenciones y pagos ya registrados. ' + (conCom.length ? 'El % se aplica al neto sin IVA, después de descontar la comisión de la agencia si la hay.' : '') + '</div>';
   if (lista.length > ver.length) h += '<button onclick="_cbw.todas=true;cbwPintar_()" style="' + PP_BTN + '">Ver las ' + lista.length + '</button>';
   board.innerHTML = h;
 }
