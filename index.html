@@ -1061,12 +1061,12 @@ function cfgPintar_() {
   const p = _cfg, d = p.data;
   const subBtn = (id, txt, ico) => '<button onclick="_cfg.sub=\'' + id + '\';cfgPintar_()" style="display:inline-flex;align-items:center;gap:6px;font-family:inherit;font-size:12.5px;padding:7px 13px;border-radius:8px;cursor:pointer;border:1px solid ' + (p.sub === id ? 'rgba(245,158,11,.45)' : 'transparent') + ';background:' + (p.sub === id ? 'rgba(245,158,11,.12)' : 'transparent') + ';color:' + (p.sub === id ? 'var(--accent)' : 'var(--muted)') + ';font-weight:700">' + ico + ' ' + txt + '</button>';
   const prox = txt => '<span title="Próxima entrega" style="font-size:12.5px;padding:7px 13px;color:var(--muted);opacity:.45">' + txt + '</span>';
-  const anchoCfg = (p.sub === 'prepagos' || p.sub === 'reservas') ? '1700px' : '1100px';
+  const anchoCfg = (p.sub === 'prepagos' || p.sub === 'reservas' || p.sub === 'cobranza') ? '1700px' : '1100px';
   let h = '<div style="max-width:' + anchoCfg + ';margin:0 auto;padding:16px 24px 80px;text-align:left;box-sizing:border-box">' +
     '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:14px">' +
       '<div style="flex:1;min-width:200px"><div style="font-size:18px;font-weight:800;color:var(--text)">⚙️ Configuración / Otros</div><div style="font-size:12px;color:var(--muted)">Solo tú ves esta pestaña · cada cambio pide tu PIN y queda en el historial</div></div>' +
       subBtn('correos', 'Correos', '✉️') + subBtn('seguridad', 'Seguridad', '🔒') + subBtn('usuarios', 'Usuarios', '👤') + subBtn('permisos', 'Permisos', '🔑') + subBtn('reglas', 'Reglas', '📏') + subBtn('agencias', 'Agencias', '🏢') + subBtn('historial', 'Historial', '🕘') +
-      '<span style="width:1px;height:22px;background:var(--border);margin:0 4px"></span>' + subBtn('prepagos', 'Prepagos', '💳') + subBtn('reservas', 'Reservas', '📒') +
+      '<span style="width:1px;height:22px;background:var(--border);margin:0 4px"></span>' + subBtn('prepagos', 'Prepagos', '💳') + subBtn('reservas', 'Reservas', '📒') + subBtn('cobranza', 'Plazos y cobros', '🧾') +
     '</div>';
   if (!d.tienePin) {
     h += '<div style="background:rgba(245,158,11,.1);border:1px solid var(--accent);border-radius:12px;padding:16px;margin-bottom:16px">' +
@@ -1082,6 +1082,7 @@ function cfgPintar_() {
   else if (p.sub === 'agencias') h += cfgPintarAgencias_();
   else if (p.sub === 'prepagos') h += ppPintar_();
   else if (p.sub === 'reservas') h += hrPintar_();
+  else if (p.sub === 'cobranza') h += cbPintar_();
   else h += cfgPintarHistorial_();
   h += '</div>';
   const esUsr = p.sub === 'usuarios' || p.sub === 'permisos', esReg = p.sub === 'reglas', esAg = p.sub === 'agencias';
@@ -1670,6 +1671,199 @@ async function ppExcel_(id) {
     document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
     showToast('✓ Excel descargado', 'success');
   } catch (e) { showToast('❌ No se pudo generar el Excel: ' + e.message, 'error'); }
+}
+
+// ══════════════════════════════════════════════════════════════
+//  (2026-12-21) PLAZOS Y COBROS (prefijo cb) — Configuración/Otros → Plazos y cobros, y Wallet → Cobranza
+//  El servidor cruza por número de factura y decide el estado; aquí solo se pinta.
+// ══════════════════════════════════════════════════════════════
+let _cb = { data: null, cargando: false, err: '', gracia: '', visible: false, cambios: {}, buscar: '', soloPend: false, subiendo: '' };
+let _cbw = { on: false, data: null, clave: '', cargando: false, err: '', mes: '', ej: '', filtro: 'TODAS', todas: false, n: 0 };
+
+async function cbCargar_() {
+  if (_cb.cargando) return;
+  _cb.cargando = true; _cb.err = '';
+  try { _cb.data = await cfgPost_({ action: 'cbConfig' }); _cb.gracia = String(_cb.data.gracia); _cb.visible = !!_cb.data.visible; _cb.cambios = {}; }
+  catch (e) { _cb.err = e.message; }
+  _cb.cargando = false;
+  if (_cfg && _cfg.sub === 'cobranza') cfgPintar_();
+}
+function cbHayCambios_() { return !!_cb.data && (String(_cb.gracia) !== String(_cb.data.gracia) || _cb.visible !== !!_cb.data.visible || Object.keys(_cb.cambios).length > 0); }
+function cbTocar_() { const b = document.getElementById('cbGuardarBtn'); if (b) b.style.display = cbHayCambios_() ? '' : 'none'; }
+function cbSetPlazo_(i, v) {
+  const c = _cb.data.clientes[i], orig = c.plazo == null ? '' : String(c.plazo); v = String(v).trim();
+  if (v === orig) delete _cb.cambios[c.clave]; else _cb.cambios[c.clave] = v;
+  cbTocar_();
+}
+function cbPorDefinir_(c) { const v = _cb.cambios[c.clave] !== undefined ? _cb.cambios[c.clave] : (c.plazo == null ? '' : c.plazo); return v === '' && !c.sap; }
+function cbPintar_() {
+  if (_cb.err) return '<div style="padding:30px;text-align:center;color:var(--red)">❌ ' + esc(_cb.err) + '<br><button onclick="_cb.err=\'\';cbCargar_();cfgPintar_()" style="' + PP_BTN + ';margin-top:10px">Reintentar</button></div>';
+  if (!_cb.data) { cbCargar_(); return '<div style="padding:30px;text-align:center;color:var(--muted)">⏳ Cargando plazos…</div>'; }
+  const d = _cb.data, pend = d.clientes.filter(cbPorDefinir_).length;
+  let h = '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px"><div style="flex:1;min-width:240px"><div style="font-size:15px;font-weight:800">🧾 Plazos y cobros</div>' +
+    '<div style="font-size:12px;color:var(--muted)">Cuántos días tiene cada cliente para pagar. El resultado se ve en Wallet → Cobranza.</div></div></div>';
+  h += '<div style="' + PP_CARD + ';display:flex;flex-wrap:wrap;gap:12px;align-items:center"><div style="flex:1;min-width:240px"><div style="font-weight:700;font-size:13px">Reporte de cobros de SAP</div>' +
+    '<div style="font-size:12px;color:var(--muted);margin-top:3px">' + (d.corte ? 'Cobros hasta el <b style="color:var(--text)">' + ppFechaCorta_(d.corte) + '</b> · ' + d.facturas.toLocaleString('es-EC') + ' facturas' : 'Todavía no has subido ninguno.') + ' Se cruza por número de factura; tiene que ser el mismo formato de siempre.</div></div>' +
+    '<input type="file" id="cbArchivo" accept=".xlsx,.xls" style="display:none" onchange="cbArchivo_(event)">' +
+    '<button onclick="document.getElementById(\'cbArchivo\').click()" style="' + PP_BTN_PRI + '"' + (_cb.subiendo ? ' disabled' : '') + '>' + (_cb.subiendo ? '⏳ ' + esc(_cb.subiendo) : '⬆ Subir reporte') + '</button></div>';
+  h += '<div style="' + PP_CARD + ';display:flex;flex-wrap:wrap;gap:18px;align-items:center"><label style="font-size:13px;display:flex;align-items:center;gap:8px">Días de gracia para comisionar <input type="number" min="0" max="365" step="1" value="' + esc(_cb.gracia) + '" oninput="_cb.gracia=this.value.trim();cbTocar_()" style="' + PP_INP + ';width:80px"></label>' +
+    '<label style="font-size:13px;display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox"' + (_cb.visible ? ' checked' : '') + ' onchange="_cb.visible=this.checked;cbTocar_()"> Las ejecutivas con Wallet ven su Cobranza</label></div>';
+  const q = ppNormFront_(_cb.buscar);
+  const lista = d.clientes.map((c, i) => ({ c, i })).filter(x => (!q || ppNormFront_(x.c.cliente).includes(q)) && (!_cb.soloPend || cbPorDefinir_(x.c)))
+    .sort((a, b) => (cbPorDefinir_(b.c) - cbPorDefinir_(a.c)) || (b.c.n - a.c.n));
+  h += '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px"><input id="cbBuscar" value="' + esc(_cb.buscar) + '" placeholder="Buscar cliente" oninput="_cb.buscar=this.value;cfgPintar_();const e=document.getElementById(\'cbBuscar\');e.focus();e.setSelectionRange(e.value.length,e.value.length)" style="' + PP_INP + ';width:240px">' +
+    '<button onclick="_cb.soloPend=!_cb.soloPend;cfgPintar_()" style="' + PP_BTN + (_cb.soloPend ? ';border-color:var(--accent);color:var(--accent)' : '') + '">Por definir (' + pend + ')</button>' +
+    '<button id="cbGuardarBtn" onclick="cbGuardar_()" style="' + PP_BTN_PRI + ';margin-left:auto' + (cbHayCambios_() ? '' : ';display:none') + '">Guardar cambios</button></div>';
+  h += '<div style="' + PP_CARD + ';padding:4px 6px;overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr>' + ['Cliente o agencia', 'Ejecutivas', 'Facturas desde ago', 'Plazo en SAP', 'Tu plazo (días)', ''].map(t => '<th style="' + PP_TH + '">' + t + '</th>').join('') + '</tr></thead><tbody>' +
+    (lista.map(({ c, i }) => {
+      const v = _cb.cambios[c.clave] !== undefined ? _cb.cambios[c.clave] : (c.plazo == null ? '' : c.plazo);
+      const varios = c.sapVarios.length > 1 ? ' <span style="color:var(--muted);font-size:11px">(también ' + c.sapVarios.filter(x => x !== c.sap).join(', ') + ')</span>' : '';
+      return '<tr><td style="' + PP_TD + ';white-space:normal;min-width:200px"><b>' + esc(c.cliente) + '</b></td><td style="' + PP_TD + ';white-space:normal;font-size:11.5px;color:var(--muted)">' + esc(c.ejecutivas.join(', ')) + '</td><td style="' + PP_TD + '">' + c.n + '</td>' +
+        '<td style="' + PP_TD + '">' + (c.sap == null ? '—' : c.sap + ' días') + varios + '</td><td style="' + PP_TD + '"><input type="number" min="0" max="365" step="1" value="' + esc(String(v)) + '" placeholder="' + (c.sap ? 'el de SAP' : 'escribe') + '" oninput="cbSetPlazo_(' + i + ',this.value)" style="' + PP_INP + ';width:110px"></td>' +
+        '<td style="' + PP_TD + '">' + (cbPorDefinir_(c) ? ppPill_('Por definir', 'yellow') : v !== '' ? ppPill_('Fijado por ti', 'blue') : '') + '</td></tr>';
+    }).join('') || '<tr><td colspan="6" style="' + PP_TD + ';text-align:center;color:var(--muted)">Nada con este filtro</td></tr>') + '</tbody></table></div>' +
+    '<div style="font-size:11px;color:var(--muted)">Vacío = se usa el vencimiento que trae SAP en cada factura. Si escribes un plazo, vale para todas las facturas de ese cliente desde agosto.</div>';
+  return h;
+}
+function ppNormFront_(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim(); }
+async function cbGuardar_() {
+  if (!_cfg.data.tienePin) { showToast('Primero crea tu PIN de Configuración', 'info'); return; }
+  const okN = v => /^\d+$/.test(String(v)) && Number(v) <= 365;
+  if (!okN(_cb.gracia)) { showToast('❌ Los días de gracia van de 0 a 365', 'error'); return; }
+  const plazos = Object.keys(_cb.cambios).map(k => ({ clave: k, cliente: (_cb.data.clientes.find(c => c.clave === k) || {}).cliente || '', plazo: _cb.cambios[k] }));
+  const mal = plazos.find(p => p.plazo !== '' && !okN(p.plazo));
+  if (mal) { showToast('❌ El plazo de ' + mal.cliente + ' va de 0 a 365 días', 'error'); return; }
+  const pin = await cfgPedirPin_('Guardar plazos de cobro');
+  if (!pin) return;
+  try { await cfgPost_({ action: 'cbGuardar', pin, gracia: _cb.gracia, visible: _cb.visible, plazos }); showToast('✅ Plazos guardados', 'success'); _cbw.data = null; await cbCargar_(); }
+  catch (e) { showToast('❌ ' + e.message, 'error'); }
+}
+function cbCargarXLSX_() {
+  if (typeof XLSX !== 'undefined') return Promise.resolve();
+  const poner = u => new Promise((si, no) => { const s = document.createElement('script'); s.src = u; s.onload = si; s.onerror = () => no(new Error('No se pudo cargar el lector de Excel. Revisa tu conexión.')); document.head.appendChild(s); });
+  return poner('https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js').catch(() => poner('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'));
+}
+// Manda solo las columnas que hacen falta; el servidor revisa el formato y avisa si falta alguna.
+const CB_USAR = ['FECHA DE CONTABILIZACION', 'CODIGO DE DEUDOR ACREEDOR', 'TIPOPAGO', 'FECHA FACTURA', 'FECHA VCMTO', 'DOCUMENTO', 'NOMBRE DE CLIENTE PROVEEDOR', 'TOTAL DEL DOCUMENTO', 'RETENCION', 'VAPLICADO', 'TOTAL PAGADO', 'SALDO ACTUAL FACTURA', 'COMENTARIOS'];
+async function cbArchivo_(ev) {
+  const file = ev.target.files && ev.target.files[0]; ev.target.value = '';
+  if (!file) return;
+  const paso = t => { _cb.subiendo = t; if (_cfg && _cfg.sub === 'cobranza') cfgPintar_(); };
+  try {
+    paso('Leyendo…');
+    await cbCargarXLSX_();
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    const todo = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '', blankrows: false });
+    const cab = (todo[0] || []).map(String), usar = cab.map((c, i) => CB_USAR.includes(ppNormFront_(c)) ? i : -1).filter(i => i >= 0);
+    const encabezado = usar.map(i => cab[i]), filas = todo.slice(1).map(r => usar.map(i => r[i] == null ? '' : r[i]));
+    paso('Cruzando…');
+    let r = await cfgPost_({ action: 'cbSubir', encabezado, filas });
+    if (r.confirmar) {
+      if (!confirm('Revisa antes de reemplazar:\n\n• ' + r.avisos.join('\n• ') + '\n\n¿Subirlo de todos modos?')) { paso(''); showToast('No se cambió nada', 'info'); return; }
+      r = await cfgPost_({ action: 'cbSubir', encabezado, filas, confirmar: true });
+    }
+    _cb.subiendo = ''; _cbw.data = null;
+    showToast('✅ ' + r.facturas.toLocaleString('es-EC') + ' facturas con cobros hasta el ' + ppFechaCorta_(r.corte), 'success');
+    await cbCargar_();
+  } catch (e) { paso(''); showToast('❌ ' + e.message, 'error'); }
+}
+
+// ── Wallet → Cobranza ──
+function cbwBoton_() {
+  const b = (on, txt) => '<button onclick="cbwVer_(' + on + ')" style="' + PP_BTN + (_cbw.on === on ? ';border-color:var(--accent);color:var(--accent)' : '') + '">' + txt + '</button>';
+  return '<span style="display:inline-flex;gap:6px">' + b(false, '💰 Comisiones') + b(true, '⏱ Cobranza') + '</span>';
+}
+function cbwVer_(on) { _cbw.on = on; _cbw.todas = false; renderWallet(document.getElementById('mainContent')); }
+async function cbwCargar_(forzar) {
+  const clave = (_usuarioActual || '') + '|' + qzWalletVerComo;
+  if (_cbw.data && _cbw.clave === clave && !forzar) return cbwPintar_();
+  const n = ++_cbw.n;
+  _cbw.data = null; _cbw.err = ''; _cbw.clave = clave; cbwPintar_();
+  try { const r = await cfgPost_({ action: 'cbWallet', verComo: qzWalletVerComo }); if (n !== _cbw.n) return; _cbw.data = r; }
+  catch (e) { if (n !== _cbw.n) return; _cbw.err = e.message; }
+  cbwPintar_();
+}
+function cbwDias_(n) { return n + (n === 1 ? ' día' : ' días'); }
+// comisiona = false → mismas fechas, sin hablar de comisión
+function cbwEstado_(f, d) {
+  const com = f.com != null, a = f.dias;
+  switch (f.cod) {
+    case 'COBRADA': return ['Cobrada a tiempo', 'green'];
+    case 'COBRADA_GRACIA': return ['Cobrada con ' + cbwDias_(a) + ' de atraso' + (com ? ' · dentro de la gracia' : ''), 'green'];
+    case 'COBRADA_TARDE': return ['Cobrada con ' + cbwDias_(a) + ' de atraso' + (com ? ' · no comisiona' : ''), com ? 'red' : 'gray'];
+    case 'EN_PLAZO': return [a === 0 ? 'Vence hoy' : (a === -1 ? 'Queda ' : 'Quedan ') + cbwDias_(-a), -a <= 14 ? 'yellow' : 'blue'];
+    case 'EN_GRACIA': { const q = ppDiaN_(f.limite) - ppDiaN_(d.hoy); return ['Vencida hace ' + cbwDias_(a) + (com ? ' · ' + (q === 0 ? 'hoy es el último día para comisionar' : 'comisiona si paga en ' + cbwDias_(q)) : ''), 'yellow']; }
+    case 'VENCIDA': return ['Vencida hace ' + cbwDias_(a) + (com ? ' · ya no comisiona' : ''), 'red'];
+    case 'FALTA_REPORTE': return ['Vencida hace ' + cbwDias_(a) + ' · falta un reporte de cobros más reciente', 'yellow'];
+    case 'CERRADA': return ['Saldo 0 en SAP, sin pago visible', 'gray'];
+    case 'SIN_PLAZO': return [f.pago ? 'Cobrada el ' + ppFechaCorta_(f.pago) + ' · falta definir el plazo' : 'Falta definir el plazo', 'gray'];
+    case 'SIN_FACTURA': return ['Comisión sin factura: recalcula el Wallet', 'gray'];
+  }
+  return [f.cod, 'gray'];
+}
+const CBW_FILTROS = {
+  TODAS: ['Todas', () => true],
+  GESTION: ['Para cobrar', f => ['EN_GRACIA', 'VENCIDA', 'FALTA_REPORTE'].includes(f.cod) || (f.cod === 'EN_PLAZO' && f.dias >= -14)],
+  PLAZO: ['En plazo', f => f.cod === 'EN_PLAZO'],
+  COBRADAS: ['Cobradas', f => f.cod.indexOf('COBRADA') === 0 || (f.cod === 'SIN_PLAZO' && !!f.pago)],
+  CONFIRMAR: ['Por confirmar', f => f.est === 'CONFIRMAR']
+};
+function cbwPintar_() {
+  const board = document.getElementById('qzWalletBoard'); if (!board || !_cbw.on) return;
+  if (_cbw.err) { board.innerHTML = '<div class="empty"><p>⚠️ No se pudo cargar la cobranza: ' + esc(_cbw.err) + '</p><button onclick="cbwCargar_(true)" style="' + PP_BTN + '">Reintentar</button></div>'; return; }
+  const d = _cbw.data;
+  if (!d) { board.innerHTML = '<div class="empty"><p>⏳ Cruzando facturas con cobros…</p></div>'; return; }
+  if (d.oculto) { board.innerHTML = '<div class="empty"><p>La cobranza todavía no está disponible.</p></div>'; return; }
+  const jefe = !qzWalletModoEjecutiva_(), admin = qzEsAdmin() && !qzWalletVerComo;
+  const meses = [...new Set(d.filas.map(f => f.mes))].sort(), ejs = [...new Set(d.filas.map(f => f.ej))].sort();
+  if (_cbw.mes && !meses.includes(_cbw.mes)) _cbw.mes = '';
+  if (!jefe || (_cbw.ej && !ejs.includes(_cbw.ej))) _cbw.ej = '';
+  const base = d.filas.filter(f => (!_cbw.mes || f.mes === _cbw.mes) && (!_cbw.ej || f.ej === _cbw.ej));
+  const SEL = 'background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:7px 8px;font-size:12px;font-family:inherit';
+  const mesTxt = m => PP_MESES[+m.slice(5) - 1] + ' ' + m.slice(0, 4);
+  let h = '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px"><select aria-label="Mes facturado" onchange="_cbw.mes=this.value;_cbw.todas=false;cbwPintar_()" style="' + SEL + '"><option value="">Todo desde ' + mesTxt(d.desde) + '</option>' + meses.map(m => '<option value="' + m + '"' + (m === _cbw.mes ? ' selected' : '') + '>' + mesTxt(m) + '</option>').join('') + '</select>' +
+    (jefe ? '<select aria-label="Ejecutiva" onchange="_cbw.ej=this.value;_cbw.todas=false;cbwPintar_()" style="' + SEL + '"><option value="">Todas las ejecutivas</option>' + ejs.map(e => '<option' + (e === _cbw.ej ? ' selected' : '') + ' value="' + esc(e) + '">' + esc(e) + '</option>').join('') + '</select>' : '') +
+    '<button onclick="cbwCargar_(true)" title="Volver a leer" style="' + PP_BTN + '">↻</button>' +
+    '<span style="margin-left:auto;font-size:11.5px;color:var(--muted)">' + (d.corte ? 'Cobros hasta el ' + ppFechaCorta_(d.corte) : '⚠️ Falta subir el reporte de cobros') + ' · ' + cbwDias_(d.gracia) + ' de gracia' + (admin && !d.visible ? ' · oculto para las ejecutivas' : '') + '</span></div>';
+  const conCom = base.filter(f => f.com != null), m2 = n => '$' + (Math.round((n || 0) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (conCom.length) {
+    const s = e => conCom.filter(f => f.est === e), t = e => s(e).reduce((a, f) => a + f.com, 0);
+    const c = (l, e, col, sub) => ppKpi_(l, m2(t(e)), s(e).length + ' facturas · ' + sub, col);
+    h += (jefe ? '<div style="font-size:11.5px;color:var(--muted);margin-bottom:6px">Comisión de ' + esc([...new Set(conCom.map(f => f.ej))].join(', ')) + '</div>' : '') +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px">' + c('Ganada', 'GANADA', '#10b981', 'cobradas dentro del límite') + c('Por ganar', 'POR_GANAR', '#60a5fa', 'todavía a tiempo') + c('Perdida', 'PERDIDA', '#ef4444', 'fuera de plazo') + c('Por confirmar', 'CONFIRMAR', '', 'falta un dato') + '</div>';
+  }
+  h += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">' + Object.keys(CBW_FILTROS).map(k => '<button onclick="_cbw.filtro=\'' + k + '\';_cbw.todas=false;cbwPintar_()" style="' + PP_BTN + (k === _cbw.filtro ? ';border-color:var(--accent);color:var(--accent)' : '') + '">' + CBW_FILTROS[k][0] + ' (' + base.filter(CBW_FILTROS[k][1]).length + ')</button>').join('') + '</div>';
+  const orden = f => ['EN_GRACIA', 'FALTA_REPORTE', 'EN_PLAZO', 'VENCIDA', 'SIN_PLAZO', 'CERRADA', 'SIN_FACTURA', 'COBRADA_TARDE', 'COBRADA_GRACIA', 'COBRADA'].indexOf(f.cod);
+  const lista = base.filter(CBW_FILTROS[_cbw.filtro][1]).sort((a, b) => (orden(a) - orden(b)) || (a.vence < b.vence ? -1 : a.vence > b.vence ? 1 : 0));
+  const ver = _cbw.todas ? lista : lista.slice(0, 60);
+  const cols = ['Factura'].concat(jefe ? ['Ejecutiva'] : [], ['Cliente', 'Marca', 'Neto', 'Saldo por cobrar'], conCom.length ? ['Comisión'] : [], ['Vence', 'Estado'], admin ? [''] : []);
+  const der = { 'Neto': 1, 'Saldo por cobrar': 1, 'Comisión': 1 }, mono = ';font-family:\'DM Mono\',monospace';
+  h += '<div style="' + PP_CARD + ';padding:4px 6px;overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr>' + cols.map(t => '<th style="' + PP_TH + (der[t] ? ';text-align:right' : '') + '">' + t + '</th>').join('') + '</tr></thead><tbody>' +
+    (ver.map(f => {
+      const e = cbwEstado_(f, d), marcable = admin && /^\d{3}-/.test(f.factura) && (f.manual || !f.pago);
+      return '<tr><td style="' + PP_TD + mono + ';font-size:11.5px" title="Emitida ' + ppFechaCorta_(f.emision) + '">' + esc(f.factura.replace(/^\d{3}-\d{3}-0*/, '')) + '</td>' + (jefe ? '<td style="' + PP_TD + ';font-size:11.5px">' + esc(f.ej) + '</td>' : '') +
+        '<td style="' + PP_TD + ';white-space:normal;min-width:150px"><b>' + esc(f.cliente) + '</b></td><td style="' + PP_TD + ';white-space:normal;min-width:110px;font-size:11.5px;color:var(--muted)">' + esc(f.marcas) + '</td><td style="' + PP_TD + mono + ';text-align:right">' + m2(f.neto) + '</td>' +
+        '<td style="' + PP_TD + mono + ';text-align:right">' + (f.saldo == null ? '<span title="No aparece en el reporte de cobros" style="color:var(--muted)">sin cobros</span>' : m2(f.saldo)) + '</td>' +
+        (conCom.length ? '<td style="' + PP_TD + mono + ';text-align:right">' + (f.com == null ? '—' : m2(f.com)) + '</td>' : '') +
+        '<td style="' + PP_TD + ';font-size:11.5px">' + (f.vence ? ppFechaCorta_(f.vence) : '—') + '</td><td style="' + PP_TD + '">' + ppPill_(e[0], e[1]) + (f.manual ? ' <span title="' + esc(f.manual) + '" style="font-size:11px;color:var(--muted)">✍ a mano</span>' : '') + '</td>' +
+        (admin ? '<td style="' + PP_TD + '">' + (marcable ? '<button onclick="cbwMarcar_(\'' + esc(f.factura) + '\',' + (f.manual ? 'true' : 'false') + ')" style="' + PP_BTN + ';padding:4px 9px;font-size:11px">' + (f.manual ? 'Quitar marca' : 'Marcar cobrada') + '</button>' : '') + '</td>' : '') + '</tr>';
+    }).join('') || '<tr><td colspan="' + cols.length + '" style="' + PP_TD + ';text-align:center;color:var(--muted)">Nada con este filtro</td></tr>') + '</tbody></table></div>';
+  if (lista.length > ver.length) h += '<button onclick="_cbw.todas=true;cbwPintar_()" style="' + PP_BTN + '">Ver las ' + lista.length + '</button>';
+  board.innerHTML = h;
+}
+async function cbwMarcar_(factura, quitar) {
+  let fecha = '';
+  if (!quitar) {
+    const v = prompt('Fecha en que se cobró la factura ' + factura + ' (dd/mm/aaaa)');
+    if (v == null) return;
+    const m = v.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (!m) { showToast('❌ Escribe la fecha así: 05/11/2026', 'error'); return; }
+    fecha = v.trim();
+  }
+  const pin = await cfgPedirPin_(quitar ? 'Quitar la marca de cobro' : 'Marcar cobrada el ' + fecha);
+  if (!pin) return;
+  try { await cfgPost_({ action: 'cbMarcar', pin, factura, fecha, quitar: !!quitar }); showToast('✅ Guardado', 'success'); await cbwCargar_(true); }
+  catch (e) { showToast('❌ ' + e.message, 'error'); }
 }
 
 // ── (2026-12-18) Configuración/Otros → Reservas: historial (hoja Historial_Reservas) ──
@@ -4521,6 +4715,7 @@ function qzTablaWalletBloque_(filas) {
 }
 
 function qzPintarWallet() {
+  if (_cbw.on) return; // está abierta la vista Cobranza
   qzPintarComisionesPanel();
   const board = document.getElementById('qzWalletBoard');
   if (!board || !qzWalletData) return;
@@ -5464,14 +5659,15 @@ function renderWallet(container) {
     '<div style="padding:4px 0">' +
       (qzEsAdmin() && qzWalletVerComo ? '<div style="background:rgba(59,130,246,.1);border:1px solid var(--blue);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12.5px;color:var(--text);display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span style="flex:1;min-width:200px">👁 <b>Vista previa:</b> así ve el Wallet <b>' + esc(qzWalletVerComo) + '</b> (solo sus datos, desde ' + esc(nxWalletDesde_(qzWalletVerComo)) + ').</span><button onclick="qzWalletVerComo=\'\';renderWallet(document.getElementById(\'mainContent\'))" style="background:var(--blue);border:none;border-radius:7px;color:#fff;font-weight:800;font-size:11.5px;padding:6px 12px;cursor:pointer">Volver a mi vista</button></div>' : '') +
       '<div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap">' +
-        '<label style="font-size:11px;color:var(--muted);font-weight:700">MES</label>' +
-        '<input id="qzWalletMesInput" type="month"' + (desdeV ? ' min="' + desdeV + '"' : '') + ' value="' + qzWalletMes + '" onchange="qzCambiarMesWallet()" style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:7px 8px;font-size:12px;font-family:inherit;color-scheme:dark">' +
+        cbwBoton_() +
+        (_cbw.on ? '' : '<label style="font-size:11px;color:var(--muted);font-weight:700">MES</label>' +
+        '<input id="qzWalletMesInput" type="month"' + (desdeV ? ' min="' + desdeV + '"' : '') + ' value="' + qzWalletMes + '" onchange="qzCambiarMesWallet()" style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:7px 8px;font-size:12px;font-family:inherit;color-scheme:dark">') +
         (opcVer.length ? '<label style="font-size:11px;color:var(--muted);font-weight:700;margin-left:auto">👁 VER COMO</label><select onchange="qzWalletVerComo=this.value;renderWallet(document.getElementById(\'mainContent\'))" style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:7px 8px;font-size:12px;font-family:inherit"><option value="">Yo (todas)</option>' + opcVer.map(n => '<option' + (n === qzWalletVerComo ? ' selected' : '') + ' value="' + esc(n) + '">' + esc(n) + '</option>').join('') + '</select>' : '') +
       '</div>' +
       '<div id="qzWalletComisionesPanel"></div>' +
       '<div id="qzWalletBoard"><div class="empty"><p>Cargando wallet...</p></div></div>' +
     '</div>';
-  qzCargarWallet();
+  if (_cbw.on) cbwCargar_(); else qzCargarWallet();
 }
 
 // Cajones de % editables por tipo, y el botón de recalcular — solo
