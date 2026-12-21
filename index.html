@@ -1865,17 +1865,75 @@ function cbwPintar_() {
   h += '<div style="' + PP_CARD + ';padding:4px 6px;overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr>' + cols.map(t => '<th style="' + PP_TH + (der[t] ? ';text-align:right' : '') + '">' + t + '</th>').join('') + '</tr></thead><tbody>' +
     (ver.map(f => {
       const e = cbwEstado_(f, d), marcable = admin && /^\d{3}-/.test(f.factura) && (f.manual || !f.pago);
-      return '<tr><td style="' + PP_TD + mono + ';font-size:11.5px" title="Emitida ' + ppFechaCorta_(f.emision) + '">' + esc(f.factura.replace(/^\d{3}-\d{3}-0*/, '')) + '</td>' + (jefe ? '<td style="' + PP_TD + ';font-size:11.5px">' + esc(f.ej) + '</td>' : '') +
+      const abierta = _cbw.abierta === f.factura, clic = /^\d{3}-/.test(f.factura);
+      return '<tr' + (clic ? ' onclick="cbwAbrir_(\'' + esc(f.factura) + '\')" title="Clic para ver el detalle de la factura" style="cursor:pointer' + (abierta ? ';background:rgba(245,158,11,.08)' : '') + '"' : '') + '><td style="' + PP_TD + mono + ';font-size:11.5px">' + (clic ? (abierta ? '▾ ' : '▸ ') : '') + esc(f.factura.replace(/^\d{3}-\d{3}-0*/, '')) + '</td>' + (jefe ? '<td style="' + PP_TD + ';font-size:11.5px">' + esc(f.ej) + '</td>' : '') +
         '<td style="' + PP_TD + ';white-space:normal;min-width:150px"><b>' + esc(f.cliente) + '</b></td><td style="' + PP_TD + ';white-space:normal;min-width:110px;font-size:11.5px;color:var(--muted)">' + esc(f.marcas) + '</td><td style="' + PP_TD + mono + ';text-align:right">' + m2(f.neto) + '</td>' +
         '<td style="' + PP_TD + '">' + (f.cobro === 'SI' ? ppPill_('Sí', 'green') : f.cobro === 'PARCIAL' ? ppPill_('Parcial', 'yellow') : f.cobro === 'NO' ? ppPill_('No', 'red') : ppPill_('Sin dato', 'gray')) + '</td>' +
         '<td style="' + PP_TD + mono + ';text-align:right">' + (f.saldo == null || !f.cobro ? '<span title="No aparece en los reportes de SAP" style="color:var(--muted)">—</span>' : m2(f.manual ? 0 : f.saldo)) + '</td>' +
         (conCom.length ? '<td style="' + PP_TD + mono + ';text-align:right">' + (f.com == null ? '—' : m2(f.com)) + '</td>' : '') +
         '<td style="' + PP_TD + ';font-size:11.5px">' + (f.vence ? ppFechaCorta_(f.vence) : '—') + '</td><td style="' + PP_TD + '">' + ppPill_(e[0], e[1]) + (f.manual ? ' <span title="' + esc(f.manual) + '" style="font-size:11px;color:var(--muted)">✍ a mano</span>' : '') + '</td><td style="' + PP_TD + '">' + cbwTipo_(f) + '</td>' +
-        (admin ? '<td style="' + PP_TD + '">' + (marcable ? '<button onclick="cbwMarcar_(\'' + esc(f.factura) + '\',' + (f.manual ? 'true' : 'false') + ')" style="' + PP_BTN + ';padding:4px 9px;font-size:11px">' + (f.manual ? 'Quitar marca' : 'Marcar cobrada') + '</button>' : '') + '</td>' : '') + '</tr>';
+        (admin ? '<td style="' + PP_TD + '">' + (marcable ? '<button onclick="event.stopPropagation();cbwMarcar_(\'' + esc(f.factura) + '\',' + (f.manual ? 'true' : 'false') + ')" style="' + PP_BTN + ';padding:4px 9px;font-size:11px">' + (f.manual ? 'Quitar marca' : 'Marcar cobrada') + '</button>' : '') + '</td>' : '') + '</tr>' +
+        (abierta ? '<tr><td colspan="' + cols.length + '" style="padding:0 0 10px">' + cbwDetalleHTML_(f, d) + '</td></tr>' : '');
     }).join('') || '<tr><td colspan="' + cols.length + '" style="' + PP_TD + ';text-align:center;color:var(--muted)">Nada con este filtro</td></tr>') + '</tbody></table></div>';
   h += '<div style="font-size:11px;color:var(--muted);margin-bottom:10px">Saldo con IVA = lo que falta cobrar en SAP: neto + IVA, menos retenciones y pagos ya registrados. ' + (conCom.length ? 'El % se aplica al neto sin IVA, después de descontar la comisión de la agencia si la hay.' : '') + '</div>';
   if (lista.length > ver.length) h += '<button onclick="_cbw.todas=true;cbwPintar_()" style="' + PP_BTN + '">Ver las ' + lista.length + '</button>';
   board.innerHTML = h;
+}
+// ── (2026-12-21) Cobranza: clic en una fila → detalle de la factura (fechas, plazo, saldo, comisión, líneas).
+// Las líneas se piden al abrir (cbFacturaDetalle). Costo, utilidad y % de agencia solo llegan a Jorge / contabilidad.
+function cbwAbrir_(fac) {
+  _cbw.abierta = _cbw.abierta === fac ? '' : fac;
+  _cbw.det = _cbw.det || {};
+  if (_cbw.abierta && !(_cbw.det[fac] && _cbw.det[fac].data)) {
+    _cbw.det[fac] = { cargando: true };
+    cfgPost_({ action: 'cbFacturaDetalle', factura: fac })
+      .then(r => { _cbw.det[fac] = { data: r }; })
+      .catch(e => { _cbw.det[fac] = { err: e.message }; })
+      .then(() => { if (_cbw.abierta === fac) cbwPintar_(); });
+  }
+  cbwPintar_();
+}
+function cbwDetalleHTML_(f, d) {
+  const m2 = v => '$' + (Number(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const pct = v => (Math.round(v * 10000) / 100) + '%';
+  const st = (_cbw.det || {})[f.factura] || {}, x = st.data, cab = x && x.cab;
+  const K = 'font-size:10.5px;color:var(--muted)', V = 'font-size:14px;font-weight:800;margin-top:2px';
+  const card = (t, v, sub, color) => '<div style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:9px 11px"><div style="' + K + '">' + t + '</div><div style="' + V + (color ? ';color:' + color : '') + '">' + v + '</div>' + (sub ? '<div style="' + K + ';margin-top:2px">' + sub + '</div>' : '') + '</div>';
+  const fecha = (cab && cab.fecha) || f.emision;
+  const total = Number(f.total) || 0, saldo = f.manual ? 0 : f.saldo, abono = saldo == null ? null : Math.max(0, total - saldo);
+  const com = f.previa != null ? f.previa : f.com;
+  const tipos = Object.keys(f.tipos || {}).map(k => k + ((f.tipos[k] || []).length ? ' ' + f.tipos[k].map(pct).join(' / ') : '')).join(' · ');
+  let h = '<div style="border:1px solid var(--accent);border-radius:10px;padding:14px;margin:2px 4px 0;background:var(--surface)">';
+  h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:12px">' +
+    card('Facturada', fecha ? ppFechaCorta_(fecha) : '—', cab ? (cab.contrato ? 'Contrato ' + esc(cab.contrato) : 'Sin contrato') + (cab.vendio && cab.vendio !== cab.ejecutiva ? ' · vendió ' + esc(cab.vendio) : '') : '') +
+    card('Plazo', f.plazo != null ? f.plazo + ' días' : 'Sin plazo', cab && cab.formaPago ? 'SAP: ' + esc(cab.formaPago) : '') +
+    card('Saldo con IVA', saldo == null ? '—' : m2(saldo), 'de ' + m2(total) + (abono ? ' · abonado ' + m2(abono) : ''), saldo > 1 ? 'var(--red)' : saldo == null ? '' : 'var(--green)') +
+    (com != null ? card('Comisión', m2(com), esc(tipos || '—') + ' · ' + (f.liq ? 'pagada ' + ppFechaCorta_(f.liq.fecha) : 'aún no pagada'), 'var(--accent)') : '') + '</div>';
+  // Línea de tiempo
+  const paso = (t, v, color) => '<div style="flex:1;text-align:center;' + K + (color ? ';color:' + color : '') + '"><div style="font-size:12.5px;font-weight:800;color:' + (color || 'var(--text)') + '">' + v + '</div>' + t + '</div>';
+  const raya = '<div style="flex:.5;height:2px;background:var(--border)"></div>';
+  const pago = f.pago ? ppFechaCorta_(f.pago) : f.entre ? ppFechaCorta_(f.entre[0]) + ' a ' + ppFechaCorta_(f.entre[1]) : f.cobro === 'SI' ? 'sin fecha' : '—';
+  h += '<div style="display:flex;align-items:center;margin:2px 0 14px">' + paso('facturada', fecha ? ppFechaCorta_(fecha) : '—') + raya +
+    paso('vence' + (f.plazo != null ? ' (' + f.plazo + ' días)' : ''), f.vence ? ppFechaCorta_(f.vence) : '—') + raya +
+    paso('límite con gracia (' + (d.gracia != null ? d.gracia : 30) + ' días)', f.limite ? ppFechaCorta_(f.limite) : '—', f.cobro !== 'SI' && f.limite ? 'var(--accent)' : '') + raya +
+    paso('pago del cliente', pago, f.cobro === 'SI' ? 'var(--green)' : '') + '</div>';
+  if (st.cargando || (!x && !st.err)) return h + '<div style="' + K + '">⏳ Cargando las líneas de la factura…</div></div>';
+  if (st.err) return h + '<div style="font-size:12px;color:var(--red)">⚠️ ' + esc(st.err) + ' <button onclick="event.stopPropagation();_cbw.det[\'' + esc(f.factura) + '\']=null;_cbw.abierta=\'\';cbwAbrir_(\'' + esc(f.factura) + '\')" style="' + PP_BTN + ';padding:3px 8px;font-size:11px">Reintentar</button></div></div>';
+  const ls = x.lineas || [], completo = !!x.completo, varias = new Set(ls.map(l => l.marca)).size > 1;
+  if (completo && cab.agencia) {
+    const ded = cab.agencia.comision + cab.agencia.over;
+    h += '<div style="font-size:12px;margin-bottom:10px;padding:7px 10px;border-radius:8px;background:rgba(167,139,250,.08);border:1px solid rgba(167,139,250,.4)">🏢 <b>Agencia:</b> comisión ' + pct(cab.agencia.comision) + ' + over ' + pct(cab.agencia.over) + ' = ' + pct(ded) + ' · alquiler: la comisión de la ejecutiva va sobre bruto × ' + pct(1 - ded) + '; producción: sobre el neto</div>';
+  } else if (completo) h += '<div style="' + K + ';margin-bottom:8px">Cliente directo (no es agencia).</div>';
+  const th = (t, r) => '<th style="' + PP_TH + (r ? ';text-align:right' : '') + '">' + t + '</th>', td = (v, r, ex) => '<td style="' + PP_TD + ';font-size:11.5px' + (r ? ';text-align:right;font-family:\'DM Mono\',monospace' : ';white-space:normal') + (ex || '') + '">' + v + '</td>';
+  const sum = k => ls.reduce((a, l) => a + (Number(l[k]) || 0), 0);
+  h += '<div style="' + K + ';margin-bottom:4px">Lo facturado (' + ls.length + (ls.length === 1 ? ' línea' : ' líneas') + ')</div><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr>' +
+    th('Tipo') + th('Descripción') + (varias ? th('Marca') : '') + th('Cant.', 1) + th('Bruto', 1) + th('Descuento', 1) + th('Neto', 1) + th('IVA', 1) + (completo ? th('Costo', 1) + th('Utilidad', 1) : '') + '</tr></thead><tbody>' +
+    ls.map(l => '<tr>' + td(esc(l.tipo)) + td(esc(l.desc)) + (varias ? td(esc(l.marca)) : '') + td(l.cant, 1) + td(m2(l.bruto), 1) + td(m2(l['desc$']), 1) + td(m2(l.neto), 1) + td(m2(l.iva), 1) +
+      (completo ? td(m2(l.costo), 1) + td(m2(l.utilidad), 1, l.utilidad < 0 ? ';color:var(--red)' : '') : '') + '</tr>').join('') +
+    '<tr style="font-weight:800">' + td('Total') + td('') + (varias ? td('') : '') + td('') + td(m2(sum('bruto')), 1) + td(m2(sum('desc$')), 1) + td(m2(sum('neto')), 1) + td(m2(sum('iva')), 1) +
+      (completo ? td(m2(sum('costo')), 1) + td(m2(sum('utilidad')) + (sum('neto') ? ' <span style="color:var(--muted);font-weight:500">(' + Math.round(sum('utilidad') / sum('neto') * 100) + '%)</span>' : ''), 1, sum('utilidad') < 0 ? ';color:var(--red)' : '') : '') + '</tr>' +
+    '</tbody></table></div><div style="' + K + ';margin-top:8px">Clic otra vez en la fila para cerrar.</div></div>';
+  return h;
 }
 // ── (2026-12-21) Wallet → Liquidación: cuánto se le paga a la ejecutiva cada mes ──
 // La comisión se paga en el mes en que el cliente pagó la factura, si pagó dentro de plazo + gracia.
@@ -4811,7 +4869,7 @@ function qzwClaveFila_(f) { const N = v => String(v || '').trim().toUpperCase();
 async function qzwEstadoCargar_() {
   const clave = qzwEstClave_(), n = ++_qzwEst.n;
   try {
-    const r = await cfgPost_({ action: 'cbWallet', verComo: qzEsAdmin() ? qzWalletVerComo : '', completo: true });
+    const r = await cfgPost_({ action: 'cbWallet', verComo: qzEsAdmin() ? qzWalletVerComo : '', completo: true, soloEstado: true });
     if (n !== _qzwEst.n) return;
     const mapa = {};
     (r.filas || []).forEach(f => (f.claves || []).forEach(k => { (mapa[k] = mapa[k] || []).push(f); }));
