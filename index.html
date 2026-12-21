@@ -4685,6 +4685,7 @@ let _qzWalletClave = '', _qzWalletN = 0;
 async function qzCargarWallet(modo) {
   const board = document.getElementById('qzWalletBoard'), clave = (_usuarioActual || '') + '|' + qzWalletMes + '|' + (qzEsAdmin() ? qzWalletVerComo : '');
   const rapido = modo === 'cache' && qzWalletData && _qzWalletClave === clave, n = ++_qzWalletN;
+  qzwEstadoCargar_(); // estado de cobro por marca, en paralelo (no frena la tabla)
   if (rapido) qzPintarWallet();
   else if (board) board.innerHTML = '<div class="empty"><p>Cargando wallet...</p></div>';
   try {
@@ -4799,7 +4800,77 @@ async function qzCongelarWalletMesPaso_(forzar) {
 // Anchos de columna compartidos por el encabezado, la fila colapsada
 // de cada cliente y el detalle de sus marcas — así todo queda alineado
 // bajo su etiqueta aunque sean bloques <div> distintos, no una <table>.
-const QZW_COLS = '1.6fr .9fr .9fr .9fr .5fr .8fr';
+const QZW_COLS = 'minmax(0,1.5fr) minmax(0,.85fr) minmax(0,.8fr) minmax(0,.8fr) minmax(0,.55fr) minmax(0,.75fr) minmax(0,1.35fr)';
+
+// (2026-12-21) ESTADO de cada marca: sale de las facturas de Cobranza (cbWallet) — si el cliente ya pagó,
+// si está por cobrar, fuera de plazo, o si Jorge ya le pagó la comisión (Liquidación). Se pide aparte y en
+// segundo plano: la tabla aparece al instante y la columna se llena sola cuando llega.
+let _qzwEst = { clave: '', mapa: null, oculto: false, n: 0 };
+function qzwEstClave_() { return (_usuarioActual || '') + '|' + (qzEsAdmin() ? qzWalletVerComo : ''); }
+function qzwClaveFila_(f) { const N = v => String(v || '').trim().toUpperCase(); return [f.mes, N(f.ejecutiva), N(f.cliente), N(f.marca)].join('|'); }
+async function qzwEstadoCargar_() {
+  const clave = qzwEstClave_(), n = ++_qzwEst.n;
+  try {
+    const r = await cfgPost_({ action: 'cbWallet', verComo: qzEsAdmin() ? qzWalletVerComo : '', completo: true });
+    if (n !== _qzwEst.n) return;
+    const mapa = {};
+    (r.filas || []).forEach(f => (f.claves || []).forEach(k => { (mapa[k] = mapa[k] || []).push(f); }));
+    _qzwEst = { clave, mapa, oculto: !!r.oculto, n };
+  } catch (e) {
+    if (n !== _qzwEst.n) return;
+    if (_qzwEst.clave !== clave) _qzwEst = { clave, mapa: {}, oculto: false, n, error: true }; // si ya había datos, se quedan
+  }
+  qzwEstadoRefrescar_();
+}
+// r: 0 fuera de plazo · 1 por confirmar · 2 por cobrar · 3 cobrada/por pagarte · 4 pagada (para ordenar: sale el más atrasado)
+function qzwEstFactura_(f) {
+  const com = f.com != null || f.previa != null;
+  if (f.liq) return { r: 4, k: 'pagada', t: 'Pagada ' + ppFechaCorta_(f.liq.fecha), c: '#22d3ee', i: '💵' };
+  if (f.previa != null) return { r: 3, k: 'por pagarte', t: 'Por pagarte', c: '#10b981', i: '✅' };
+  if (f.est === 'GANADA') return { r: 3, k: com ? 'por pagarte' : 'cobrada', t: com ? 'Cobrada · por pagarte' : 'Cobrada', c: '#10b981', i: '✅' };
+  if (f.est === 'POR_GANAR') return { r: 2, k: 'por cobrar', t: f.cod === 'EN_GRACIA' ? (com ? 'Vencida · comisiona hasta ' + ppFechaCorta_(f.limite) : 'Vencida el ' + ppFechaCorta_(f.vence)) : 'Por cobrar · vence ' + ppFechaCorta_(f.vence), c: '#f59e0b', i: '⏳' };
+  if (f.est === 'PERDIDA') return com ? { r: 0, k: 'fuera de plazo', t: f.cobro === 'SI' ? 'Pagó tarde · no comisiona' : 'Fuera de plazo · no comisiona', c: '#ef4444', i: '⚠️' }
+    : { r: 0, k: 'fuera de plazo', t: f.cobro === 'SI' ? 'Cobrada tarde' : 'Vencida', c: '#9ca3af', i: '⚠️' };
+  return { r: 1, k: 'por confirmar', t: 'Por confirmar', c: '#9ca3af', i: '❔' };
+}
+// Peor estado de una marca (o null si aún no hay datos / sin facturas).
+function qzwEstMarca_(k) {
+  if (!_qzwEst.mapa || _qzwEst.clave !== qzwEstClave_() || _qzwEst.oculto) return null;
+  const fs = _qzwEst.mapa[k] || [];
+  if (!fs.length) return { vacio: true };
+  const es = fs.map(f => Object.assign({ f }, qzwEstFactura_(f))).sort((a, b) => a.r - b.r);
+  return { peor: es[0], todas: es };
+}
+function qzwEstadoHTML_(k) {
+  if (_qzwEst.oculto && _qzwEst.clave === qzwEstClave_()) return '';
+  const e = qzwEstMarca_(k);
+  if (!e) return '<span style="color:var(--muted);font-size:11px">…</span>';
+  if (e.vacio) return '<span style="color:var(--muted);font-size:11px">—</span>';
+  const p = e.peor, distintas = e.todas.some(x => x.t !== p.t);
+  const titulo = e.todas.map(x => 'Factura ' + x.f.factura + ': ' + x.t).join('\n');
+  return '<span title="' + esc(titulo) + '" style="display:inline-block;font-size:10.5px;font-weight:800;color:' + p.c + ';background:' + p.c + '14;border:1px solid ' + p.c + '55;border-radius:6px;padding:3px 7px;max-width:100%;line-height:1.35;cursor:help">' +
+    p.i + ' ' + esc(p.t) + (distintas ? ' (' + e.todas.length + ' facturas)' : '') + '</span>';
+}
+// Resumen del cliente: cuántas marcas van en cada estado (ej. "2 por pagarte · 1 por cobrar").
+function qzwEstadoClienteHTML_(ks) {
+  if (_qzwEst.oculto && _qzwEst.clave === qzwEstClave_()) return '';
+  const cuenta = {}, orden = [];
+  for (const k of ks) {
+    const e = qzwEstMarca_(k);
+    if (!e) return '<span style="color:var(--muted);font-size:11px">…</span>';
+    if (e.vacio) continue;
+    if (!cuenta[e.peor.k]) { cuenta[e.peor.k] = { n: 0, r: e.peor.r, c: e.peor.c }; orden.push(e.peor.k); }
+    cuenta[e.peor.k].n++;
+  }
+  if (!orden.length) return '';
+  return orden.sort((a, b) => cuenta[a].r - cuenta[b].r).map(x => '<span style="color:' + cuenta[x].c + ';font-weight:700">' + cuenta[x].n + ' ' + x + '</span>').join('<span style="color:var(--muted)"> · </span>');
+}
+function qzwEstadoRefrescar_() {
+  document.querySelectorAll('[data-qzwk]').forEach(el => { el.innerHTML = qzwEstadoHTML_(el.getAttribute('data-qzwk')); });
+  document.querySelectorAll('[data-qzwks]').forEach(el => { el.innerHTML = qzwEstadoClienteHTML_(JSON.parse(el.getAttribute('data-qzwks'))); });
+  const oc = _qzwEst.oculto && _qzwEst.clave === qzwEstClave_();
+  document.querySelectorAll('.qzwEstCab').forEach(el => { el.textContent = oc ? '' : 'ESTADO'; });
+}
 
 function qzEncabezadoWalletHTML_() {
   return '<div style="display:grid;grid-template-columns:' + QZW_COLS + ';gap:8px;padding:0 10px 8px;border-bottom:2px solid var(--border)">' +
@@ -4809,19 +4880,22 @@ function qzEncabezadoWalletHTML_() {
     '<span style="font-size:9.5px;color:var(--muted);font-weight:900;text-align:right">NETO POST-AG.</span>' +
     '<span style="font-size:9.5px;color:var(--muted);font-weight:900;text-align:right">%</span>' +
     '<span style="font-size:9.5px;color:var(--muted);font-weight:900;text-align:right">COMISIÓN</span>' +
+    '<span class="qzwEstCab" style="font-size:9.5px;color:var(--muted);font-weight:900;text-align:center">' + (_qzwEst.oculto && _qzwEst.clave === qzwEstClave_() ? '' : 'ESTADO') + '</span>' +
   '</div>';
 }
 
 // Una fila de marca dentro del detalle expandido de un cliente.
 function qzFilaMarcaHTML_(f) {
-  const color = QZ_WALLET_TIPO_COLOR[f.tipoCliente] || 'var(--muted)';
+  const color = qzwEsProd_(f) ? QZ_WALLET_TIPO_COLOR.PRODUCCION : (QZ_WALLET_TIPO_COLOR[f.tipoCliente] || 'var(--muted)');
+  const pastilla = t => '<span style="font-size:9.5px;font-weight:800;color:' + color + ';background:' + color + '1a;border:1px solid ' + color + ';border-radius:10px;padding:2px 8px;white-space:nowrap">' + t + '</span>';
   return '<div style="display:grid;grid-template-columns:' + QZW_COLS + ';gap:8px;align-items:center;padding:8px 10px;border-top:1px solid var(--border)">' +
     '<span style="font-size:12px;color:var(--muted);padding-left:20px">' + esc(qzwEsProd_(f) ? String(f.marca || '—').replace(' (producción)', '') : (f.marca || '—')) + '</span>' +
-    '<span style="text-align:center"><span style="font-size:9.5px;font-weight:800;color:' + color + ';background:' + color + '1a;border:1px solid ' + color + ';border-radius:10px;padding:2px 8px">' + (qzwEsProd_(f) ? 'PRODUCCIÓN' : f.tipoCliente) + '</span></span>' +
+    '<span style="text-align:center">' + pastilla(qzwEsProd_(f) ? 'PRODUCCIÓN' : f.tipoCliente) + '</span>' +
     '<span style="font-size:12px;color:var(--text);text-align:right">$' + f.ventaNeta.toLocaleString(undefined, { maximumFractionDigits: 0 }) + '</span>' +
     '<span style="font-size:12px;color:var(--muted);text-align:right">$' + f.netoPostAgencia.toLocaleString(undefined, { maximumFractionDigits: 0 }) + '</span>' +
-    '<span style="font-size:11px;color:var(--muted);text-align:right">' + (f.comisionPct * 100).toFixed(1) + '%</span>' +
+    '<span style="text-align:right">' + pastilla((f.comisionPct * 100).toFixed(1) + '%') + '</span>' +
     '<span style="font-size:12px;font-weight:800;color:var(--accent);text-align:right">$' + f.comisionMonto.toLocaleString(undefined, { maximumFractionDigits: 2 }) + '</span>' +
+    '<span data-qzwk="' + esc(qzwClaveFila_(f)) + '" style="text-align:center">' + qzwEstadoHTML_(qzwClaveFila_(f)) + '</span>' +
   '</div>';
 }
 
@@ -4861,6 +4935,7 @@ function qzBloqueClienteHTML_(cliente, grupo, id) {
       '<span style="font-size:12px;color:var(--muted);text-align:right">$' + totalNeto.toLocaleString(undefined, { maximumFractionDigits: 0 }) + '</span>' +
       '<span></span>' +
       '<span style="font-size:13px;font-weight:900;color:var(--accent);text-align:right">$' + totalComision.toLocaleString(undefined, { maximumFractionDigits: 2 }) + '</span>' +
+      '<span data-qzwks="' + esc(JSON.stringify(grupo.map(qzwClaveFila_))) + '" style="text-align:center;font-size:10.5px">' + qzwEstadoClienteHTML_(grupo.map(qzwClaveFila_)) + '</span>' +
     '</div>' +
     '<div id="qzDet_' + id + '" style="display:none">' + detalle + '</div>' +
   '</div>';
@@ -4904,7 +4979,7 @@ function qzTablaWalletBloque_(filas) {
   const bloques = ordenClientes
     .map((cliente, i) => qzBloqueClienteHTML_(cliente, porCliente[cliente], 'w' + instancia + '_' + i))
     .join('');
-  return '<div style="overflow-x:auto"><div style="min-width:600px">' +
+  return '<div style="overflow-x:auto"><div style="min-width:820px">' +
     qzEncabezadoWalletHTML_() +
     '<div style="margin-top:8px">' + bloques + '</div>' +
     '<div style="border-top:2px solid var(--accent);margin-top:10px;padding-top:9px;display:grid;grid-template-columns:' + QZW_COLS + ';gap:8px;align-items:center">' +
@@ -4914,6 +4989,7 @@ function qzTablaWalletBloque_(filas) {
       '<span style="font-size:12.5px;font-weight:900;color:var(--muted);text-align:right">$' + totalNetoPostAgencia.toLocaleString(undefined, { maximumFractionDigits: 0 }) + '</span>' +
       '<span></span>' +
       '<span style="font-size:14px;font-weight:900;color:var(--accent);text-align:right">$' + totalComision.toLocaleString(undefined, { maximumFractionDigits: 2 }) + '</span>' +
+      '<span></span>' +
     '</div>' +
   '</div></div>';
 }
