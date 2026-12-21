@@ -1899,13 +1899,17 @@ function cbwDetalleHTML_(f, d) {
   const st = (_cbw.det || {})[f.factura] || {}, x = st.data, cab = x && x.cab;
   const K = 'font-size:10.5px;color:var(--muted)', V = 'font-size:14px;font-weight:800;margin-top:2px';
   const card = (t, v, sub, color) => '<div style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:9px 11px"><div style="' + K + '">' + t + '</div><div style="' + V + (color ? ';color:' + color : '') + '">' + v + '</div>' + (sub ? '<div style="' + K + ';margin-top:2px">' + sub + '</div>' : '') + '</div>';
-  const fecha = (cab && cab.fecha) || f.emision;
+  // Si la fecha no vino (ej. Facturación Master sin fecha), se deduce de vence − plazo.
+  let fecha = (cab && cab.fecha) || f.emision, fechaAprox = false;
+  if (!fecha && f.vence && f.plazo != null) { const t = new Date(f.vence + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() - f.plazo); fecha = t.toISOString().slice(0, 10); fechaAprox = true; }
+  const fechaTxt = fecha ? ppFechaCorta_(fecha) + (fechaAprox ? ' *' : '') : '—';
   const total = Number(f.total) || 0, saldo = f.manual ? 0 : f.saldo, abono = saldo == null ? null : Math.max(0, total - saldo);
   const com = f.previa != null ? f.previa : f.com;
   const tipos = Object.keys(f.tipos || {}).map(k => k + ((f.tipos[k] || []).length ? ' ' + f.tipos[k].map(pct).join(' / ') : '')).join(' · ');
-  let h = '<div style="border:1px solid var(--accent);border-radius:10px;padding:14px;margin:2px 4px 0;background:var(--surface)">';
+  let h = '<div style="border:1px solid var(--accent);border-radius:10px;padding:14px;margin:2px 4px 0;background:var(--surface)">' +
+    '<div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:10px;margin-bottom:10px"><span style="font-size:15px;font-weight:900;font-family:\'DM Mono\',monospace">Factura ' + esc(f.factura) + '</span><span style="font-size:12px;color:var(--muted)">' + esc(f.cliente || (cab && cab.cliente) || '') + (f.marcas ? ' · ' + esc(f.marcas) : '') + '</span></div>';
   h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:12px">' +
-    card('Facturada', fecha ? ppFechaCorta_(fecha) : '—', cab ? (cab.contrato ? 'Contrato ' + esc(cab.contrato) : 'Sin contrato') + (cab.vendio && cab.vendio !== cab.ejecutiva ? ' · vendió ' + esc(cab.vendio) : '') : '') +
+    card('Facturada', fechaTxt, cab ? (cab.contrato ? 'Contrato ' + esc(cab.contrato) : 'Sin contrato') + (cab.vendio && cab.vendio !== cab.ejecutiva ? ' · vendió ' + esc(cab.vendio) : '') : '') +
     card('Plazo', f.plazo != null ? f.plazo + ' días' : 'Sin plazo', cab && cab.formaPago ? 'SAP: ' + esc(cab.formaPago) : '') +
     card('Saldo con IVA', saldo == null ? '—' : m2(saldo), 'de ' + m2(total) + (abono ? ' · abonado ' + m2(abono) : ''), saldo > 1 ? 'var(--red)' : saldo == null ? '' : 'var(--green)') +
     (com != null ? card('Comisión', m2(com), esc(tipos || '—') + ' · ' + (f.liq ? 'pagada ' + ppFechaCorta_(f.liq.fecha) : 'aún no pagada'), 'var(--accent)') : '') + '</div>';
@@ -1913,26 +1917,46 @@ function cbwDetalleHTML_(f, d) {
   const paso = (t, v, color) => '<div style="flex:1;text-align:center;' + K + (color ? ';color:' + color : '') + '"><div style="font-size:12.5px;font-weight:800;color:' + (color || 'var(--text)') + '">' + v + '</div>' + t + '</div>';
   const raya = '<div style="flex:.5;height:2px;background:var(--border)"></div>';
   const pago = f.pago ? ppFechaCorta_(f.pago) : f.entre ? ppFechaCorta_(f.entre[0]) + ' a ' + ppFechaCorta_(f.entre[1]) : f.cobro === 'SI' ? 'sin fecha' : '—';
-  h += '<div style="display:flex;align-items:center;margin:2px 0 14px">' + paso('facturada', fecha ? ppFechaCorta_(fecha) : '—') + raya +
+  h += '<div style="display:flex;align-items:center;margin:2px 0 ' + (fechaAprox ? '4px' : '14px') + '">' + paso('facturada', fechaTxt) + raya +
     paso('vence' + (f.plazo != null ? ' (' + f.plazo + ' días)' : ''), f.vence ? ppFechaCorta_(f.vence) : '—') + raya +
     paso('límite con gracia (' + (d.gracia != null ? d.gracia : 30) + ' días)', f.limite ? ppFechaCorta_(f.limite) : '—', f.cobro !== 'SI' && f.limite ? 'var(--accent)' : '') + raya +
-    paso('pago del cliente', pago, f.cobro === 'SI' ? 'var(--green)' : '') + '</div>';
+    paso('pago del cliente', pago, f.cobro === 'SI' ? 'var(--green)' : '') + '</div>' +
+    (fechaAprox ? '<div style="' + K + ';margin-bottom:12px;text-align:center">* Fecha calculada (vence − plazo): Facturación Master no trae la fecha de esta factura.</div>' : '');
   if (st.cargando || (!x && !st.err)) return h + '<div style="' + K + '">⏳ Cargando las líneas de la factura…</div></div>';
   if (st.err) return h + '<div style="font-size:12px;color:var(--red)">⚠️ ' + esc(st.err) + ' <button onclick="event.stopPropagation();_cbw.det[\'' + esc(f.factura) + '\']=null;_cbw.abierta=\'\';cbwAbrir_(\'' + esc(f.factura) + '\')" style="' + PP_BTN + ';padding:3px 8px;font-size:11px">Reintentar</button></div></div>';
   const ls = x.lineas || [], completo = !!x.completo, varias = new Set(ls.map(l => l.marca)).size > 1;
+  const ded = completo && cab.agencia ? cab.agencia.comision + cab.agencia.over : 0;
   if (completo && cab.agencia) {
-    const ded = cab.agencia.comision + cab.agencia.over;
     h += '<div style="font-size:12px;margin-bottom:10px;padding:7px 10px;border-radius:8px;background:rgba(167,139,250,.08);border:1px solid rgba(167,139,250,.4)">🏢 <b>Agencia:</b> comisión ' + pct(cab.agencia.comision) + ' + over ' + pct(cab.agencia.over) + ' = ' + pct(ded) + ' · alquiler: la comisión de la ejecutiva va sobre bruto × ' + pct(1 - ded) + '; producción: sobre el neto</div>';
-  } else if (completo) h += '<div style="' + K + ';margin-bottom:8px">Cliente directo (no es agencia).</div>';
+  } else if (completo) h += '<div style="' + K + ';margin-bottom:8px">Cliente directo (no es agencia): la comisión va sobre el neto.</div>';
+  // Comisión por línea: misma base que el Wallet (alquiler con agencia = bruto × (1 − comisión − over); si no, neto).
+  // El total de la factura (f.com) se reparte entre sus líneas según esa base, separado alquiler / producción: siempre cuadra.
+  // Igual que qzEsFilaProduccion_ del servidor: producción, servicios, materia prima, y servicios cargados en cuentas de alquiler.
+  const sinTil = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
+  const esProdL = l => /^(PRODUCCI|SERVICIO|MATERIA PRIMA)/.test(sinTil(l.tipo)) || (sinTil(l.tipo).indexOf('ALQUILER') === 0 && /^(SERVICIO\s+(DE\s+)?)?(DESMONTAJE|DESINSTALACION|CAMBIO|INSTALACION|PRODUCCION|TROQUEL)/.test(sinTil(l.desc)));
+  const esAlqL = l => sinTil(l.tipo).indexOf('ALQUILER') === 0 && !esProdL(l);
+  const prodComisiona = ((f.tipos || {})['Producción'] || []).length > 0 || (f.previa != null ? f.previaProd : f.comProd) > 0;
+  const baseL = l => esAlqL(l) ? (ded ? l.bruto * (1 - ded) : l.neto) : esProdL(l) && prodComisiona ? l.neto : 0;
+  const comTot = com != null ? Number(com) : null, comProd = f.previa != null ? (f.previaProd || 0) : (f.comProd || 0), comAlq = comTot == null ? 0 : comTot - comProd;
+  const sumB = fn => ls.filter(fn).reduce((a, l) => a + baseL(l), 0), bAlq = sumB(esAlqL), bProd = sumB(l => !esAlqL(l) && esProdL(l));
+  const comL = l => comTot == null ? null : esAlqL(l) ? (bAlq ? comAlq * baseL(l) / bAlq : 0) : esProdL(l) ? (bProd ? comProd * baseL(l) / bProd : 0) : 0;
   const th = (t, r) => '<th style="' + PP_TH + (r ? ';text-align:right' : '') + '">' + t + '</th>', td = (v, r, ex) => '<td style="' + PP_TD + ';font-size:11.5px' + (r ? ';text-align:right;font-family:\'DM Mono\',monospace' : ';white-space:normal') + (ex || '') + '">' + v + '</td>';
   const sum = k => ls.reduce((a, l) => a + (Number(l[k]) || 0), 0);
+  const conCom = comTot != null, conBase = conCom && completo;
   h += '<div style="' + K + ';margin-bottom:4px">Lo facturado (' + ls.length + (ls.length === 1 ? ' línea' : ' líneas') + ')</div><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr>' +
-    th('Tipo') + th('Descripción') + (varias ? th('Marca') : '') + th('Cant.', 1) + th('Bruto', 1) + th('Descuento', 1) + th('Neto', 1) + th('IVA', 1) + (completo ? th('Costo', 1) + th('Utilidad', 1) : '') + '</tr></thead><tbody>' +
+    th('Tipo') + th('Descripción') + (varias ? th('Marca') : '') + th('Cant.', 1) + th('Bruto', 1) + th('Descuento', 1) + th('Neto', 1) + th('IVA', 1) + (conBase ? th('Base comisión', 1) : '') + (conCom ? th('Comisión', 1) : '') + '</tr></thead><tbody>' +
     ls.map(l => '<tr>' + td(esc(l.tipo)) + td(esc(l.desc)) + (varias ? td(esc(l.marca)) : '') + td(l.cant, 1) + td(m2(l.bruto), 1) + td(m2(l['desc$']), 1) + td(m2(l.neto), 1) + td(m2(l.iva), 1) +
-      (completo ? td(m2(l.costo), 1) + td(m2(l.utilidad), 1, l.utilidad < 0 ? ';color:var(--red)' : '') : '') + '</tr>').join('') +
+      (conBase ? td(baseL(l) ? m2(baseL(l)) : '<span style="color:var(--muted)">no comisiona</span>', 1) : '') + (conCom ? td(m2(comL(l)), 1, ';color:var(--accent);font-weight:700') : '') + '</tr>').join('') +
     '<tr style="font-weight:800">' + td('Total') + td('') + (varias ? td('') : '') + td('') + td(m2(sum('bruto')), 1) + td(m2(sum('desc$')), 1) + td(m2(sum('neto')), 1) + td(m2(sum('iva')), 1) +
-      (completo ? td(m2(sum('costo')), 1) + td(m2(sum('utilidad')) + (sum('neto') ? ' <span style="color:var(--muted);font-weight:500">(' + Math.round(sum('utilidad') / sum('neto') * 100) + '%)</span>' : ''), 1, sum('utilidad') < 0 ? ';color:var(--red)' : '') : '') + '</tr>' +
-    '</tbody></table></div><div style="' + K + ';margin-top:8px">Clic otra vez en la fila para cerrar.</div></div>';
+      (conBase ? td(m2(bAlq + bProd), 1) : '') + (conCom ? td(m2(comTot), 1, ';color:var(--accent)') : '') + '</tr>' +
+    '</tbody></table></div>';
+  // Cómo sale la comisión, en una línea por tipo
+  if (conBase) {
+    const pctDe = t => ((f.tipos || {})[t] || []).length === 1 ? f.tipos[t][0] : null;
+    const linea = (t, base, monto, p) => base ? '<div>' + t + ': ' + (t === 'Alquiler' && ded ? 'bruto ' + m2(sum('bruto') - ls.filter(l => !esAlqL(l)).reduce((a, l) => a + l.bruto, 0)) + ' × ' + pct(1 - ded) + ' = ' : '') + 'base ' + m2(base) + (p != null ? ' × ' + pct(p) : '') + ' = <b style="color:var(--accent)">' + m2(monto) + '</b></div>' : '';
+    h += '<div style="font-size:12px;margin-top:8px;line-height:1.7">' + linea('Alquiler', bAlq, comAlq, pctDe('Alquiler')) + linea('Producción', bProd, comProd, pctDe('Producción')) + '</div>';
+  }
+  h += '<div style="' + K + ';margin-top:8px">Clic otra vez en la fila para cerrar.</div></div>';
   return h;
 }
 // ── (2026-12-21) Wallet → Liquidación: cuánto se le paga a la ejecutiva cada mes ──
