@@ -93,6 +93,7 @@
   .eb-DISPONIBLE{background:rgba(16,185,129,.15);color:#10b981;}
   .eb-CONTRATADA{background:rgba(239,68,68,.12);color:#ef4444;}
   .eb-RESERVADA{background:rgba(245,158,11,.15);color:#f59e0b;}
+  .eb-MANTENIMIENTO{background:rgba(148,163,184,.15);color:#cbd5e1;}
   .eb-default{background:rgba(107,114,128,.15);color:var(--muted);}
   .card-dir{font-size:11px;color:var(--muted);line-height:1.4;margin-bottom:7px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
   .card-meta{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:7px;}
@@ -1742,18 +1743,21 @@ async function ppExcel_(id) {
 //  (2026-12-21) PLAZOS Y COBROS (prefijo cb) — Configuración/Otros → Plazos y cobros, y Wallet → Cobranza
 //  El servidor cruza por número de factura y decide el estado; aquí solo se pinta.
 // ══════════════════════════════════════════════════════════════
-let _cb = { data: null, cargando: false, err: '', gracia: '', visible: false, cambios: {}, buscar: '', soloPend: false, subiendo: '' };
+let _cb = { data: null, cargando: false, err: '', gracia: '', visible: false, cambios: {}, gMes: {}, buscar: '', soloPend: false, subiendo: '' };
 let _cbw = { on: false, data: null, clave: '', cargando: false, err: '', mes: '', ej: '', filtro: 'TODAS', todas: false, n: 0 };
 
 async function cbCargar_() {
   if (_cb.cargando) return;
   _cb.cargando = true; _cb.err = '';
-  try { _cb.data = await cfgPost_({ action: 'cbConfig' }); _cb.gracia = String(_cb.data.gracia); _cb.visible = !!_cb.data.visible; _cb.cambios = {}; }
+  try { _cb.data = await cfgPost_({ action: 'cbConfig' }); _cb.gracia = String(_cb.data.gracia); _cb.visible = !!_cb.data.visible; _cb.cambios = {}; _cb.gMes = {}; }
   catch (e) { _cb.err = e.message; }
   _cb.cargando = false;
   if (_cfg && _cfg.sub === 'cobranza') cfgPintar_();
 }
-function cbHayCambios_() { return !!_cb.data && (String(_cb.gracia) !== String(_cb.data.gracia) || _cb.visible !== !!_cb.data.visible || Object.keys(_cb.cambios).length > 0); }
+function cbHayCambios_() { return !!_cb.data && (String(_cb.gracia) !== String(_cb.data.gracia) || _cb.visible !== !!_cb.data.visible || Object.keys(_cb.cambios).length > 0 || Object.keys(_cb.gMes).length > 0); }
+// (2026-12-22) Gracia por mes facturado: desde agosto 2026 (inicio del acuerdo) hasta el mes que viene
+function cbMesesGracia_() { const out = [], h = new Date(), fin = h.getFullYear() * 12 + h.getMonth() + 1; for (let k = 2026 * 12 + 7; k <= fin; k++) out.push(Math.floor(k / 12) + '-' + String(k % 12 + 1).padStart(2, '0')); return out; }
+function cbSetGMes_(m, v) { const orig = (_cb.data.graciaMes || {})[m]; v = String(v).trim(); if (v === (orig == null ? '' : String(orig))) delete _cb.gMes[m]; else _cb.gMes[m] = v; cbTocar_(); }
 function cbTocar_() { const b = document.getElementById('cbGuardarBtn'); if (b) b.style.display = cbHayCambios_() ? '' : 'none'; }
 function cbSetPlazo_(i, v) {
   const c = _cb.data.clientes[i], orig = c.plazo == null ? '' : String(c.plazo); v = String(v).trim();
@@ -1773,6 +1777,10 @@ function cbPintar_() {
     '<button onclick="document.getElementById(\'cbArchivo\').click()" style="' + PP_BTN_PRI + '"' + (_cb.subiendo ? ' disabled' : '') + '>' + (_cb.subiendo ? '⏳ ' + esc(_cb.subiendo) : '⬆ Subir reporte') + '</button></div>';
   h += '<div style="' + PP_CARD + ';display:flex;flex-wrap:wrap;gap:18px;align-items:center"><label style="font-size:13px;display:flex;align-items:center;gap:8px">Días de gracia extra <input type="number" min="0" max="365" step="1" value="' + esc(_cb.gracia) + '" oninput="_cb.gracia=this.value.trim();cbTocar_()" style="' + PP_INP + ';width:80px"></label><span style="font-size:12px;color:var(--muted);flex:1;min-width:220px">Se suman al plazo normal de cada cliente o agencia. Ejemplo: plazo de 60 + ' + esc(_cb.gracia) + ' de gracia = comisiona si paga hasta el día ' + (60 + (Number(_cb.gracia) || 0)) + '.</span>' +
     '<label style="font-size:13px;display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox"' + (_cb.visible ? ' checked' : '') + ' onchange="_cb.visible=this.checked;cbTocar_()"> Las ejecutivas con Wallet ven su Cobranza</label></div>';
+  { const MESC = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'], gm = d.graciaMes || {};
+    h += '<div style="' + PP_CARD + '"><div style="font-weight:700;font-size:13px">Gracia distinta por mes facturado</div><div style="font-size:12px;color:var(--muted);margin:3px 0 10px">Déjalo vacío para usar la general (' + esc(_cb.gracia || '0') + ' días). Se aplica a las facturas emitidas en ese mes.</div><div style="display:flex;flex-wrap:wrap;gap:10px">' +
+      cbMesesGracia_().map(m => { const v = m in _cb.gMes ? _cb.gMes[m] : (gm[m] == null ? '' : String(gm[m])); return '<label style="display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--muted)">' + MESC[Number(m.slice(5)) - 1] + ' ' + m.slice(0, 4) + '<input type="number" min="0" max="365" step="1" value="' + esc(v) + '" placeholder="' + esc(_cb.gracia || '0') + '" oninput="cbSetGMes_(\'' + m + '\',this.value)" style="' + PP_INP + ';width:78px' + (v !== '' ? ';border-color:var(--accent)' : '') + '"></label>'; }).join('') +
+      '</div></div>'; }
   const q = ppNormFront_(_cb.buscar);
   const lista = d.clientes.map((c, i) => ({ c, i })).filter(x => (!q || ppNormFront_(x.c.cliente).includes(q)) && (!_cb.soloPend || cbPorDefinir_(x.c)))
     .sort((a, b) => (cbPorDefinir_(b.c) - cbPorDefinir_(a.c)) || (b.c.n - a.c.n));
@@ -1799,9 +1807,11 @@ async function cbGuardar_() {
   const plazos = Object.keys(_cb.cambios).map(k => ({ clave: k, cliente: (_cb.data.clientes.find(c => c.clave === k) || {}).cliente || '', plazo: _cb.cambios[k] }));
   const mal = plazos.find(p => p.plazo !== '' && !okN(p.plazo));
   if (mal) { showToast('❌ El plazo de ' + mal.cliente + ' va de 0 a 365 días', 'error'); return; }
+  const graciaMes = {};
+  for (const m of Object.keys(_cb.gMes)) { const v = _cb.gMes[m]; if (v !== '' && !okN(v)) { showToast('❌ La gracia de ' + m + ' va de 0 a 365 días', 'error'); return; } graciaMes[m] = v; }
   const pin = await cfgPedirPin_('Guardar plazos de cobro');
   if (!pin) return;
-  try { await cfgPost_({ action: 'cbGuardar', pin, gracia: _cb.gracia, visible: _cb.visible, plazos }); showToast('✅ Plazos guardados', 'success'); _cbw.data = null; await cbCargar_(); }
+  try { await cfgPost_({ action: 'cbGuardar', pin, gracia: _cb.gracia, graciaMes, visible: _cb.visible, plazos }); showToast('✅ Plazos guardados', 'success'); _cbw.data = null; await cbCargar_(); }
   catch (e) { showToast('❌ ' + e.message, 'error'); }
 }
 function cbCargarXLSX_() {
@@ -2008,17 +2018,17 @@ function cbwDetalleHTML_(f, d) {
   const pago = f.pago ? ppFechaCorta_(f.pago) : f.entre ? ppFechaCorta_(f.entre[0]) + ' a ' + ppFechaCorta_(f.entre[1]) : f.cobro === 'SI' ? 'sin fecha' : '—';
   h += '<div style="display:flex;align-items:center;margin:2px 0 ' + (fechaAprox ? '4px' : '14px') + '">' + paso('facturada', fechaTxt) + raya +
     paso('vence' + (f.plazo != null ? ' (' + f.plazo + ' días)' : ''), f.vence ? ppFechaCorta_(f.vence) : '—') + raya +
-    paso('límite con gracia (' + (d.gracia != null ? d.gracia : 30) + ' días)', f.limite ? ppFechaCorta_(f.limite) : '—', f.cobro !== 'SI' && f.limite ? 'var(--accent)' : '') + raya +
+    paso('límite con gracia (' + (f.gracia != null ? f.gracia : d.gracia != null ? d.gracia : 30) + ' días)', f.limite ? ppFechaCorta_(f.limite) : '—', f.cobro !== 'SI' && f.limite ? 'var(--accent)' : '') + raya +
     paso('pago del cliente', pago, f.cobro === 'SI' ? 'var(--green)' : '') + '</div>' +
     (fechaAprox ? '<div style="' + K + ';margin-bottom:12px;text-align:center">* Fecha calculada (vence − plazo): Facturación Master no trae la fecha de esta factura.</div>' : '');
   if (st.cargando || (!x && !st.err)) return h + '<div style="' + K + '">⏳ Cargando las líneas de la factura…</div></div>';
   if (st.err) return h + '<div style="font-size:12px;color:var(--red)">⚠️ ' + esc(st.err) + ' <button onclick="event.stopPropagation();_cbw.det[\'' + esc(f.factura) + '\']=null;_cbw.abierta=\'\';cbwAbrir_(\'' + esc(f.factura) + '\')" style="' + PP_BTN + ';padding:3px 8px;font-size:11px">Reintentar</button></div></div>';
   const ls = x.lineas || [], completo = !!x.completo, varias = new Set(ls.map(l => l.marca)).size > 1;
-  const ded = completo && cab.agencia ? cab.agencia.comision + cab.agencia.over : 0;
+  const ded = completo && cab.agencia ? (cab.agencia.ded != null ? cab.agencia.ded : 1 - (1 - cab.agencia.comision) * (1 - cab.agencia.over)) : 0;
   if (completo && cab.agencia) {
-    h += '<div style="font-size:12px;margin-bottom:10px;padding:7px 10px;border-radius:8px;background:rgba(167,139,250,.08);border:1px solid rgba(167,139,250,.4)">🏢 <b>Agencia:</b> comisión ' + pct(cab.agencia.comision) + ' + over ' + pct(cab.agencia.over) + ' = ' + pct(ded) + ' · alquiler: la comisión de la ejecutiva va sobre bruto × ' + pct(1 - ded) + '; producción: sobre el neto</div>';
+    h += '<div style="font-size:12px;margin-bottom:10px;padding:7px 10px;border-radius:8px;background:rgba(167,139,250,.08);border:1px solid rgba(167,139,250,.4)">🏢 <b>Agencia:</b> comisión ' + pct(cab.agencia.comision) + ' y, sobre lo que queda, over ' + pct(cab.agencia.over) + ' → descuento total ' + pct(ded) + ' · alquiler: la comisión de la ejecutiva va sobre bruto × ' + pct(1 - ded) + '; producción: sobre el neto</div>';
   } else if (completo) h += '<div style="' + K + ';margin-bottom:8px">Cliente directo (no es agencia): la comisión va sobre el neto.</div>';
-  // Comisión por línea: misma base que el Wallet (alquiler con agencia = bruto × (1 − comisión − over); si no, neto).
+  // Comisión por línea: misma base que el Wallet (alquiler con agencia = bruto × (1 − comisión) × (1 − over); si no, neto).
   // El total de la factura (f.com) se reparte entre sus líneas según esa base, separado alquiler / producción: siempre cuadra.
   // Igual que qzEsFilaProduccion_ del servidor: producción, servicios, materia prima, y servicios cargados en cuentas de alquiler.
   const sinTil = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
@@ -2052,7 +2062,7 @@ function cbwDetalleHTML_(f, d) {
 // Cada factura es una fila de total con sus líneas debajo (agrupadas: se pliegan con el [-] de Excel), igual que el detalle abierto.
 // Base y comisión de cada línea van con fórmula; la hoja "Por mes a pagar" suma con SUMIFS desde el detalle.
 function cbwLineasCom_(f, x) {
-  const ls = x.lineas || [], cab = x.cab || {}, ded = cab.agencia ? cab.agencia.comision + cab.agencia.over : 0;
+  const ls = x.lineas || [], cab = x.cab || {}, ded = cab.agencia ? (cab.agencia.ded != null ? cab.agencia.ded : 1 - (1 - cab.agencia.comision) * (1 - cab.agencia.over)) : 0;
   const sinTil = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
   const esProdL = l => /^(PRODUCCI|SERVICIO|MATERIA PRIMA)/.test(sinTil(l.tipo)) || (sinTil(l.tipo).indexOf('ALQUILER') === 0 && /^(SERVICIO\s+(DE\s+)?)?(DESMONTAJE|DESINSTALACION|CAMBIO|INSTALACION|PRODUCCION|TROQUEL)/.test(sinTil(l.desc)));
   const esAlqL = l => sinTil(l.tipo).indexOf('ALQUILER') === 0 && !esProdL(l);
@@ -2179,13 +2189,14 @@ function cbwLiq_(d) {
   h += cbwMasaHtml_(m2);
   if (!d.corte) h += '<div style="' + PP_CARD + ';color:var(--muted)">Desde agosto falta el reporte de cobros: súbelo en Configuración/Otros → Plazos y cobros.</div>';
   h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px">' + (previos.length ? ppKpi_('Enero a julio', m2(sum('debe', previos)), 'sin marcar como pagado', 'var(--accent)') : '') + ppKpi_('Por pagar desde agosto', m2(sum('debe', nuevos)), 'clientes que pagaron a tiempo', 'var(--accent)') + ppKpi_('Ya pagado a ' + esc(nom), m2(sum('pag') + pagAntes), 'registrado en Nexus', '#10b981') +
+    (lista.some(x => x.pag > 0 && x.debe > 0.004) ? ppKpi_('Falta de abonos', m2(lista.filter(x => x.pag > 0 && x.debe > 0).reduce((a, x) => a + x.debe, 0)), (k => k + (k === 1 ? ' mes' : ' meses') + ' con pago parcial')(lista.filter(x => x.pag > 0 && x.debe > 0.004).length), '#fbbf24') : '') +
     ppKpi_('Por ganar', m2(t('POR_GANAR')), n('POR_GANAR') + 'aún a tiempo', '#60a5fa') + ppKpi_('Por confirmar', m2(t('CONFIRMAR')), n('CONFIRMAR') + 'falta un dato', '') + ppKpi_('No se paga', m2(t('PERDIDA')), n('PERDIDA') + 'fuera de plazo', '#ef4444') + '</div>';
   const cab = ['Mes', 'Facturas', 'Alquiler', 'Producción', 'Comisión', 'Pagado', 'Por pagar', ''], num = f => esc(f.factura.replace(/^\d{3}-\d{3}-0*/, ''));
   const titulo = (a, b) => '<tr><td colspan="8" style="' + TD + ';white-space:normal;background:var(--surface2);font-size:12px"><b>' + a + '</b> <span style="color:var(--muted)">· ' + b + '</span></td></tr>';
   const fila = x => {
     const ab = _cbw.liqMes === x.m, listo = Math.abs(x.debe) < 0.01, ocup = _cbw.liqOcupado ? ' disabled title="Espera: se está guardando otro pago"' : '';
     return '<tr><td style="' + TD + '"><button onclick="_cbw.liqMes=' + (ab ? '\'\'' : '\'' + x.m + '\'') + ';cbwPintar_()" aria-expanded="' + ab + '" style="background:none;border:none;color:var(--text);font:inherit;font-weight:700;cursor:pointer;padding:0">' + (ab ? '▾ ' : '▸ ') + cbwMesTxt_(x.m) + '</button></td><td style="' + TD + MO + '">' + x.filas.length + '</td><td style="' + TD + MO + '">' + m2(x.alq) + '</td><td style="' + TD + MO + '">' + m2(x.prod) + '</td><td style="' + TD + MO + '">' + m2(x.com) + '</td><td style="' + TD + MO + '">' + (x.pag ? m2(x.pag) : '—') + '</td><td style="' + TD + MO + ';font-weight:700;color:' + (listo ? 'var(--muted)' : 'var(--accent)') + '">' + m2(x.debe) + '</td>' +
-      '<td style="' + TD + ';text-align:right">' + (listo ? ppPill_('Pagado' + (x.fechas.size === 1 ? ' el ' + ppFechaCorta_([...x.fechas][0]) : ''), 'green') + ' ' : (x.pag ? ppPill_(x.debe < 0 ? 'Pagado de más' : 'Pago parcial', 'yellow') + ' ' : '') + '<button onclick="cbwLiquidar_(\'' + x.m + '\',false)"' + ocup + ' style="' + PP_BTN + ';padding:4px 9px;font-size:11px">' + (_cbw.liqOcupado === x.m ? '⏳ Guardando…' : 'Marcar pagado') + '</button> ') + (x.pag ? '<button onclick="cbwLiquidar_(\'' + x.m + '\',true)"' + ocup + ' style="' + PP_BTN + ';padding:4px 9px;font-size:11px">Quitar</button>' : '') + '</td></tr>' +
+      '<td style="' + TD + ';text-align:right">' + (listo ? ppPill_('Pagado' + (x.fechas.size === 1 ? ' el ' + ppFechaCorta_([...x.fechas][0]) : ''), 'green') + ' ' : (x.pag ? ppPill_(x.debe < 0 ? 'Pagado de más' : 'Abonado · falta ' + m2(x.debe), 'yellow') + ' ' : '') + (x.debe > 0 ? '<button onclick="cbwLiquidar_(\'' + x.m + '\',false)"' + ocup + ' style="' + PP_BTN + ';padding:4px 9px;font-size:11px">' + (_cbw.liqOcupado === x.m ? '⏳ Guardando…' : 'Registrar pago') + '</button> ' : '')) + (x.pag ? '<button onclick="cbwLiquidar_(\'' + x.m + '\',true)"' + ocup + ' style="' + PP_BTN + ';padding:4px 9px;font-size:11px">Quitar</button>' : '') + '</td></tr>' +
       (ab ? '<tr><td colspan="8" style="padding:0 8px 12px 24px"><table style="width:100%;border-collapse:collapse">' + x.filas.slice().sort((a, b) => (a.pago || '') < (b.pago || '') ? -1 : 1).map(f => '<tr><td style="' + TD + ';font-size:11.5px">' + num(f) + '</td><td style="' + TD + ';white-space:normal">' + esc(f.cliente) + '</td><td style="' + TD + ';white-space:normal;color:var(--muted)">' + esc(f.marcas) + '</td>' + (x.previo ? '<td style="' + TD + ';font-size:11.5px">' + (f.neto < 0 ? 'Nota de crédito' : f.cobro === 'SI' ? 'El cliente ya pagó' : f.cobro ? 'El cliente aún debe' : 'Sin dato de cobro') + '</td>' : '<td style="' + TD + ';font-size:11.5px">Facturada en ' + cbwMesTxt_(f.mes) + '</td>') + '<td style="' + TD + ';font-size:11.5px">' +
         (x.previo ? 'Neto ' + m2(f.neto) : (f.pago ? 'Pagó el ' + ppFechaCorta_(f.pago) : f.entre ? 'Pagó entre el ' + ppFechaCorta_(f.entre[0]) + ' y el ' + ppFechaCorta_(f.entre[1]) : 'Falta la fecha') + ' · límite ' + ppFechaCorta_(f.limite)) + '</td><td style="' + TD + '">' + cbwTipo_(f) + '</td><td style="' + TD + MO + '">' + m2(cbwCom_(f)) + '</td><td style="' + TD + ';text-align:right">' + cbwFacPagoHTML_(x, f, ocup) + '</td></tr>').join('') + '</table></td></tr>' : '');
   };
@@ -2272,8 +2283,11 @@ function cbwFacFalta_(f) { return cbwR2_(cbwR2_(cbwCom_(f)) - (f.liq ? f.liq.com
 function cbwFacPagoHTML_(x, f, ocup) {
   if (!/^\d{3}-/.test(f.factura)) return '';
   const falta = cbwFacFalta_(f);
-  if (f.liq && Math.abs(falta) < 0.01) return ppPill_('Pagada' + (f.liq.fecha ? ' ' + ppFechaCorta_(f.liq.fecha) : ''), 'green');
-  return (f.liq ? ppPill_('Parcial', 'yellow') + ' ' : '') + '<button onclick="event.stopPropagation();cbwLiquidar_(\'' + x.m + '\',false,\'' + esc(f.factura) + '\')"' + ocup + ' style="' + PP_BTN + ';padding:3px 8px;font-size:10.5px">' + (_cbw.liqOcupado === f.factura ? '⏳ Guardando…' : 'Marcar pagada') + '</button>';
+  const m2 = n => '$' + cbwR2_(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const quitar = f.liq ? ' <button onclick="event.stopPropagation();cbwLiquidar_(\'' + x.m + '\',true,\'' + esc(f.factura) + '\')"' + ocup + ' title="Quita todos los pagos registrados de esta factura" style="' + PP_BTN + ';padding:3px 7px;font-size:10.5px">Quitar</button>' : '';
+  if (f.liq && Math.abs(falta) < 0.01) return ppPill_('Pagada' + (f.liq.fecha ? ' ' + ppFechaCorta_(f.liq.fecha) : ''), 'green') + quitar;
+  // (2026-12-22) Abonos: cuánto se pagó y cuánto falta de esta factura
+  return (f.liq ? ppPill_(falta < 0 ? 'Pagado de más ' + m2(-falta) : 'Abonado ' + m2(f.liq.com) + ' · falta ' + m2(falta), 'yellow') + ' ' : '') + (falta > 0 ? '<button onclick="event.stopPropagation();cbwLiquidar_(\'' + x.m + '\',false,\'' + esc(f.factura) + '\')"' + ocup + ' style="' + PP_BTN + ';padding:3px 8px;font-size:10.5px">' + (_cbw.liqOcupado === f.factura ? '⏳ Guardando…' : 'Registrar pago') + '</button>' : '') + quitar;
 }
 async function cbwLiquidar_(mes, quitar, factura) {
   if (_cbw.liqOcupado) { showToast('⏳ Espera: se está guardando otro pago', 'info'); return; }
@@ -2282,18 +2296,25 @@ async function cbwLiquidar_(mes, quitar, factura) {
   const monto = f ? cbwFacFalta_(f) : x.debe, que = f ? 'Factura ' + f.factura.replace(/^\d{3}-\d{3}-0*/, '') + ' (' + f.cliente + ')' : cbwMesTxt_(mes);
   _cbw.liqOcupado = factura || mes; cbwPintar_();
   try {
-    let fecha = '';
+    let fecha = '', abono = null;
     if (!quitar) {
-      const v = prompt('¿Qué día se le pagó a ' + ej + '? (dd/mm/aaaa)\n\n' + que + ': $' + monto.toFixed(2));
+      // (2026-12-22) Pago total o abono: si escribe menos de lo que falta, queda como abono y el resto sigue pendiente
+      const a = prompt('¿Cuánto se le pagó a ' + ej + '?\n\n' + que + ': falta $' + monto.toFixed(2) + '\nDéjalo así si es el pago completo, o escribe un monto menor para registrar un abono.', monto.toFixed(2));
+      if (a == null) return;
+      const val = Number(String(a).replace(/[$\s]/g, '').replace(/,(?=\d{3}(\D|$))/g, '').replace(',', '.'));
+      if (!(val >= 0.01)) { showToast('❌ Escribe cuánto se pagó', 'error'); return; }
+      if (val > monto + 0.004) { showToast('❌ No puede ser mayor a lo que falta ($' + monto.toFixed(2) + ')', 'error'); return; }
+      if (val < monto - 0.004) abono = cbwR2_(val);
+      const v = prompt('¿Qué día se le pagó a ' + ej + '? (dd/mm/aaaa)\n\n' + que + ': ' + (abono != null ? 'abono de $' + abono.toFixed(2) + ' (quedan $' + cbwR2_(monto - abono).toFixed(2) + ')' : '$' + monto.toFixed(2)));
       if (v == null) return;
       if (!/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(v.trim())) { showToast('❌ Escribe la fecha así: 05/01/2027', 'error'); return; }
       fecha = v.trim();
     }
     let pin = '';
     if (nxEsConta_()) { if (quitar && !confirm('¿Quitar la marca de pagado de ' + que + '?')) return; }
-    else { pin = await cfgPedirPin_(quitar ? 'Quitar la marca de pagado' : 'Marcar pagado $' + monto.toFixed(2)); if (!pin) return; }
-    const r = await cfgPost_({ action: 'cbLiquidar', pin, ejecutiva: ej, mes, fecha, total: monto, quitar: !!quitar, facturas: f ? [f.factura] : [] });
-    showToast('✅ Guardado' + (r.total != null && !quitar ? ' · $' + Number(r.total).toFixed(2) : ''), 'success');
+    else { pin = await cfgPedirPin_(quitar ? 'Quitar la marca de pagado' : abono != null ? 'Registrar abono $' + abono.toFixed(2) : 'Marcar pagado $' + monto.toFixed(2)); if (!pin) return; }
+    const r = await cfgPost_({ action: 'cbLiquidar', pin, ejecutiva: ej, mes, fecha, total: monto, abono, quitar: !!quitar, facturas: f ? [f.factura] : [] });
+    showToast('✅ Guardado' + (r.total != null && !quitar ? ' · $' + Number(r.total).toFixed(2) + (r.abono ? ' (abono; faltan $' + Number(r.falta).toFixed(2) + ')' : '') : ''), 'success');
     _cbw.liqOcupado = '';
     await cbwCargar_(true);
   } catch (e) { showToast('❌ ' + e.message, 'error'); }
@@ -9458,6 +9479,7 @@ function renderCard(v) {
     ? (state.tab === 'disponibles'
         ? '<div style="font-size:11px;color:var(--accent);text-align:center;padding:6px;font-weight:700">📺 ' + espaciosLEDDisponibles(v) + ' espacios disponibles</div>'
         : '<div style="font-size:10px;color:var(--muted);text-align:center;padding:4px">Se contrata desde la pestaña LED</div>')
+    : v.estado === 'MANTENIMIENTO' ? '<div style="font-size:11px;color:#cbd5e1;text-align:center;padding:6px;font-weight:700">🛠 En mantenimiento</div>'
     : isReadOnly() ? '<div style="font-size:11px;color:var(--muted);text-align:center;padding:6px;opacity:.7">👁️ Solo lectura</div>'
     : v.estado === 'DISPONIBLE'
     ? bloqueo
@@ -10007,7 +10029,9 @@ function openModal(codigo) {
 
   // Add liberar + edit buttons to modal
   const existingBody = document.getElementById('modalBody');
-  if (existingBody && liberarBtn && !isReadOnly()) existingBody.insertAdjacentHTML('beforeend', liberarBtn);
+  if (existingBody && liberarBtn && !isReadOnly() && !(movEsJorge_() && movDe_(v.codigo))) existingBody.insertAdjacentHTML('beforeend', liberarBtn);
+  // (2026-12-22) Mover contratación por mantenimiento (solo Jorge)
+  if (existingBody && movEsJorge_()) { existingBody.insertAdjacentHTML('beforeend', '<div id="movZona" data-codigo="' + esc(v.codigo) + '"></div>'); movPintarZona_(v.codigo); }
   // FEATURE (2026-10-01): reenviar el correo de "Nueva Contratación"
   // cuando no salió al contratar (falla puntual de red/Gmail) — para
   // una valla ya CONTRATADA, sin tener que tocar nada de su contrato.
@@ -11367,6 +11391,133 @@ async function confirmarMultiContratacion() {
 }
 
 // ── LIBERAR VALLA (ADMIN) ─────────────────────────────────────
+
+// ══════════════════════════════════════════════════════════════
+//  (2026-12-22) MOVER CONTRATACIÓN A OTRA VALLA — solo Jorge, con PIN de admin.
+//  La valla original queda en MANTENIMIENTO; si la nueva estaba reservada, su reserva se pausa y vuelve al regresar.
+// ══════════════════════════════════════════════════════════════
+let _movs = { lista: [], ts: 0, cargando: null, ocupado: false };
+function movEsJorge_() { return (_usuarioActual || '').toUpperCase() === 'JORGE' && !isReadOnly(); }
+function movDe_(codigo) { return _movs.lista.find(m => m.destino === codigo && m.estado === 'ACTIVO') || _movs.lista.find(m => m.origen === codigo) || null; }
+async function movCargar_(forzar) {
+  if (!movEsJorge_()) return;
+  if (!forzar && _movs.ts && Date.now() - _movs.ts < 60000) return;
+  if (_movs.cargando) return _movs.cargando;
+  _movs.cargando = (async () => { try { const r = await cfgPost_({ action: 'movActivos' }); _movs.lista = r.movs || []; _movs.ts = Date.now(); } catch (e) { console.warn('movActivos', e.message); } finally { _movs.cargando = null; } })();
+  return _movs.cargando;
+}
+function movEsLedScroll_(v) { return (v.tipo || '').toUpperCase().indexOf('LED') >= 0 || esScrollingTipo(v); }
+async function movPintarZona_(codigo) {
+  await movCargar_();
+  const z = document.getElementById('movZona');
+  if (!z || z.dataset.codigo !== codigo) return;
+  const v = DATA.find(x => x.codigo === codigo); if (!v) return;
+  const m = movDe_(codigo), B = (txt, fn, col) => '<button class="liberar-btn" style="margin-top:8px;background:' + col[0] + ';border-color:' + col[1] + ';color:' + col[2] + '" onclick="' + fn + '">' + txt + '</button>';
+  const VERDE = ['rgba(16,185,129,.12)', 'rgba(16,185,129,.5)', '#34d399'], MORADO = ['rgba(124,58,237,.14)', 'rgba(124,58,237,.6)', '#c4b5fd'];
+  const aviso = (txt, col) => '<div style="margin-top:10px;padding:10px 12px;border-radius:10px;border:1px solid ' + col + ';font-size:12px;line-height:1.5">' + txt + '</div>';
+  const motivo = m && m.motivo ? ' · ' + esc(m.motivo) : '';
+  let h = '';
+  if (m && m.estado === 'ACTIVO' && m.destino === codigo) {
+    h = aviso('🔀 <b>Temporal:</b> este contrato viene de <b>' + esc(m.origen) + '</b>' + motivo + ' (desde el ' + ppFechaCorta_(String(m.fecha).slice(0, 10)) + ').', 'rgba(124,58,237,.5)') +
+      B('↩ Regresar a ' + esc(m.origen), "movRegresar_('" + m.id + "')", VERDE);
+  } else if (v.estado === 'MANTENIMIENTO') {
+    if (m && m.estado === 'ACTIVO') h = aviso('🛠 <b>En mantenimiento.</b> El contrato de <b>' + esc(m.cliente) + '</b> está en <b>' + esc(m.destino) + '</b>' + motivo + '.', 'rgba(148,163,184,.5)') + B('↩ Regresar ' + esc(m.cliente) + ' aquí', "movRegresar_('" + m.id + "')", VERDE);
+    else h = aviso('🛠 <b>En mantenimiento.</b>' + (m ? ' El contrato de ' + esc(m.cliente) + ' terminó mientras estaba en ' + esc(m.destino) + '.' : '') + (esc(v.reserva2_cliente) ? ' Al terminar se activa la pre-reserva de <b>' + esc(v.reserva2_cliente) + '</b>.' : ' Al terminar queda disponible.'), 'rgba(148,163,184,.5)') +
+      B('✅ Terminar mantenimiento', "movTerminar_('" + esc(codigo) + "')", VERDE);
+  } else if (v.estado === 'CONTRATADA' && !movEsLedScroll_(v)) {
+    h = B('🔀 Mover contratación a otra valla (Admin)', "movAbrir_('" + esc(codigo) + "')", MORADO);
+  }
+  z.innerHTML = h;
+}
+function movRestaTxt_(v) {
+  const b = isBlocked(v.codigo) || (v.bloqueo_expira ? { expira: v.bloqueo_expira } : null);
+  if (!b) return '';
+  const ms = new Date(b.expira) - new Date(); if (!(ms > 0)) return '';
+  const min = Math.floor(ms / 60000);
+  return 'quedan ' + Math.floor(min / 60) + ' h ' + (min % 60) + ' min';
+}
+function movAbrir_(origen) {
+  const o = DATA.find(x => x.codigo === origen); if (!o) return;
+  const ocupadas = new Set(); _movs.lista.forEach(m => { ocupadas.add(m.origen); ocupadas.add(m.destino); });
+  const opciones = DATA.filter(v => v.codigo !== origen && (v.estado === 'DISPONIBLE' || v.estado === 'RESERVADA') && !movEsLedScroll_(v) && !ocupadas.has(v.codigo))
+    .sort((a, b) => (a.tipo === o.tipo ? 0 : 1) - (b.tipo === o.tipo ? 0 : 1) || (a.lugar === o.lugar ? 0 : 1) - (b.lugar === o.lugar ? 0 : 1) || String(a.codigo).localeCompare(String(b.codigo)));
+  _movs.sel = ''; _movs.opciones = opciones; _movs.origen = origen;
+  let ov = document.getElementById('movOverlay');
+  if (!ov) { ov = document.createElement('div'); ov.id = 'movOverlay'; document.body.appendChild(ov); }
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:2000;display:flex;align-items:center;justify-content:center;padding:16px';
+  ov.innerHTML = '<div style="background:var(--surface2);border:1px solid var(--border);border-radius:14px;width:560px;max-width:100%;max-height:90vh;display:flex;flex-direction:column;overflow:hidden">' +
+    '<div style="padding:16px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px"><div style="flex:1"><div style="font-weight:800;font-size:15px">🔀 Mover ' + esc(o.cliente || 'contrato') + '</div><div style="font-size:11.5px;color:var(--muted);margin-top:2px">Desde ' + esc(origen) + ' · ' + esc(o.tipo) + ' · ' + esc(o.lugar) + ' · ' + esc(o.ejecutiva || '') + ' · hasta ' + esc(o.termino || '—') + '</div></div><button onclick="movCerrarOv_()" style="background:none;border:none;color:var(--muted);font-size:20px;cursor:pointer">✕</button></div>' +
+    '<div style="padding:12px 18px 0"><input id="movBuscar" placeholder="Buscar código, dirección o ciudad" oninput="movLista_()" style="' + PP_INP + ';width:100%"></div>' +
+    '<div id="movLista" style="padding:8px 18px;overflow-y:auto;flex:1;min-height:160px"></div>' +
+    '<div style="padding:12px 18px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px"><div id="movAviso" style="font-size:12px;color:#fbbf24;display:none"></div>' +
+    '<input id="movMotivo" value="Mantenimiento" maxlength="200" placeholder="Motivo" style="' + PP_INP + ';width:100%">' +
+    '<button id="movBtn" onclick="movConfirmar_()" style="' + PP_BTN_PRI + ';background:#7c3aed;border-color:#7c3aed;color:#fff">Mover contratación</button></div></div>';
+  movLista_();
+  setTimeout(() => { const b = document.getElementById('movBuscar'); if (b) b.focus(); }, 50);
+}
+function movCerrarOv_() { const ov = document.getElementById('movOverlay'); if (ov && !_movs.ocupado) ov.remove(); }
+function movLista_() {
+  const q = ppNormFront_((document.getElementById('movBuscar') || {}).value || '');
+  const lista = _movs.opciones.filter(v => !q || ppNormFront_(v.codigo + ' ' + v.direccion + ' ' + v.lugar + ' ' + v.tipo).includes(q)).slice(0, 80);
+  const el = document.getElementById('movLista'); if (!el) return;
+  el.innerHTML = lista.length ? lista.map(v => {
+    const res = v.estado === 'RESERVADA' || isBlocked(v.codigo), sel = _movs.sel === v.codigo;
+    const pill = res ? '<span style="font-size:10px;font-weight:700;border-radius:10px;padding:2px 8px;background:rgba(245,158,11,.15);color:#fbbf24;white-space:nowrap">RESERVADA · ' + esc(v.ejecutiva_reserva || '') + (movRestaTxt_(v) ? ' · ' + movRestaTxt_(v) : '') + '</span>'
+      : '<span style="font-size:10px;font-weight:700;border-radius:10px;padding:2px 8px;background:rgba(16,185,129,.15);color:#34d399">DISPONIBLE</span>';
+    return '<div onclick="movElegir_(\'' + esc(v.codigo) + '\')" style="display:flex;align-items:center;gap:10px;border:1px solid ' + (sel ? '#7c3aed' : 'var(--border)') + ';background:' + (sel ? 'rgba(124,58,237,.12)' : 'transparent') + ';border-radius:8px;padding:8px 10px;margin-bottom:6px;cursor:pointer;font-size:12px">' +
+      '<b style="font-family:monospace;color:var(--accent)">' + esc(v.codigo) + '</b><span style="flex:1;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(v.direccion) + ' · ' + esc(v.tipo) + ' ' + esc(v.medidas || '') + ' · ' + esc(v.lugar) + '</span>' + pill + '</div>';
+  }).join('') + (_movs.opciones.length > lista.length && !q ? '<div style="font-size:11px;color:var(--muted);padding:4px">Escribe para buscar entre las ' + _movs.opciones.length + ' vallas libres.</div>' : '')
+    : '<div style="font-size:12px;color:var(--muted);padding:8px">No hay vallas libres con esa búsqueda.</div>';
+}
+function movElegir_(c) {
+  _movs.sel = c; movLista_();
+  const v = DATA.find(x => x.codigo === c), av = document.getElementById('movAviso');
+  if (av) { const res = v && (v.estado === 'RESERVADA' || isBlocked(c)); av.style.display = res ? '' : 'none'; av.innerHTML = res ? '⏸ La reserva de <b>' + esc(v.ejecutiva_reserva || '') + '</b> para <b>' + esc(v.cliente_reserva || '') + '</b>' + (esc(v.reserva2_cliente) ? ' y su cola' : '') + ' se pausa' + (movRestaTxt_(v) ? ' (' + movRestaTxt_(v) + ')' : '') + ' y se reactiva cuando el contrato regrese.' : ''; }
+}
+async function movConfirmar_() {
+  if (_movs.ocupado) return;
+  if (!_movs.sel) { showToast('Elige la valla nueva', 'info'); return; }
+  const motivo = (document.getElementById('movMotivo').value || '').trim() || 'Mantenimiento';
+  const pin = prompt('🔐 PIN de administrador para mover el contrato de ' + _movs.origen + ' a ' + _movs.sel + ':');
+  if (pin === null) return;
+  _movs.ocupado = true; const btn = document.getElementById('movBtn'); if (btn) { btn.disabled = true; btn.textContent = '⏳ Moviendo…'; }
+  try {
+    const r = await cfgPost_({ action: 'movMover', origen: _movs.origen, destino: _movs.sel, motivo, pin });
+    if (r.quitarBloqueo) removeBloqueo(r.quitarBloqueo);
+    showToast('✅ ' + r.mensaje, 'success');
+    _movs.ocupado = false; movCerrarOv_(); closeModal();
+    await movCargar_(true); await loadData(true);
+  } catch (e) { showToast('❌ ' + e.message, 'error'); }
+  finally { _movs.ocupado = false; if (btn) { btn.disabled = false; btn.textContent = 'Mover contratación'; } }
+}
+async function movRegresar_(id) {
+  if (_movs.ocupado) return;
+  const m = _movs.lista.find(x => x.id === id); if (!m) return;
+  const pin = prompt('🔐 PIN de administrador para regresar el contrato de ' + (m.cliente || '') + ' a ' + m.origen + ':');
+  if (pin === null) return;
+  _movs.ocupado = true; showToast('⏳ Regresando contrato…', 'info');
+  try {
+    const r = await cfgPost_({ action: 'movRegresar', id, pin });
+    if (r.bloqueo) setBloqueo(r.bloqueo.codigo, { expira: r.bloqueo.expira, ejecutiva: r.bloqueo.ejecutiva, cliente: r.bloqueo.cliente });
+    showToast('✅ ' + r.mensaje, 'success'); closeModal();
+    _movs.ocupado = false; await movCargar_(true); await loadData(true);
+  } catch (e) { showToast('❌ ' + e.message, 'error'); }
+  finally { _movs.ocupado = false; }
+}
+async function movTerminar_(codigo) {
+  if (_movs.ocupado) return;
+  const pin = prompt('🔐 PIN de administrador para terminar el mantenimiento de ' + codigo + ':');
+  if (pin === null) return;
+  _movs.ocupado = true; showToast('⏳ Terminando mantenimiento…', 'info');
+  try {
+    const r = await cfgPost_({ action: 'movTerminarMant', codigo, pin });
+    if (r.bloqueo) setBloqueo(r.bloqueo.codigo, { expira: r.bloqueo.expira, ejecutiva: r.bloqueo.ejecutiva, cliente: r.bloqueo.cliente });
+    showToast('✅ ' + r.mensaje, 'success'); closeModal();
+    _movs.ocupado = false; await movCargar_(true); await loadData(true);
+  } catch (e) { showToast('❌ ' + e.message, 'error'); }
+  finally { _movs.ocupado = false; }
+}
+
 async function liberarValla(codigo) {
   const pin = prompt('🔐 PIN de administrador para liberar valla:');
   if (pin === null) return;
