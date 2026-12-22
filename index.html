@@ -1781,10 +1781,25 @@ async function cbwCargar_(forzar) {
   const completo = _cbw.on === 'liq' && !!qzWalletVerComo, clave = (_usuarioActual || '') + '|' + qzWalletVerComo + (completo ? '|todo' : '');
   if (_cbw.data && _cbw.clave === clave && !forzar) return cbwPintar_();
   const n = ++_cbw.n;
-  _cbw.data = null; _cbw.err = ''; _cbw.clave = clave; cbwPintar_();
-  try { const r = await cfgPost_({ action: 'cbWallet', verComo: qzWalletVerComo, completo, forzar: forzar === 'leer' }); if (n !== _cbw.n) return; _cbw.data = r; }
-  catch (e) { if (n !== _cbw.n) return; _cbw.err = e.message; }
+  // (2026-12-22) "Actualizar cobros": lo que ya se ve se queda en pantalla mientras se vuelve a leer, y al final avisa.
+  const enSitio = forzar === 'leer' && _cbw.data && _cbw.clave === clave;
+  if (enSitio) { _cbw.actualizando = true; cbwPintar_(); }
+  else { _cbw.data = null; _cbw.err = ''; _cbw.clave = clave; cbwPintar_(); }
+  try {
+    const r = await cfgPost_({ action: 'cbWallet', verComo: qzWalletVerComo, completo, forzar: forzar === 'leer' });
+    if (n !== _cbw.n) return;
+    _cbw.data = r; _cbw.err = ''; _cbw.ts = Date.now();
+    if (enSitio) showToast('✅ Cobranza actualizada' + (r.corte ? ' · cobros hasta el ' + ppFechaCorta_(r.corte) : ''), 'success');
+  } catch (e) {
+    if (n !== _cbw.n) return;
+    if (enSitio) showToast('❌ No se pudo actualizar: ' + e.message, 'error'); else _cbw.err = e.message;
+  } finally { if (n === _cbw.n) _cbw.actualizando = false; }
   cbwPintar_();
+}
+function cbwHace_(ts) {
+  if (!ts) return '';
+  const m = Math.floor((Date.now() - ts) / 60000);
+  return m < 1 ? 'recién' : m < 60 ? 'hace ' + m + ' min' : 'hace ' + Math.floor(m / 60) + ' h';
 }
 function cbwDias_(n) { return n + (n === 1 ? ' día' : ' días'); }
 // comisiona = false → mismas fechas, sin hablar de comisión
@@ -1830,14 +1845,20 @@ function cbwPintar_() {
   const jefe = !qzWalletModoEjecutiva_(), admin = qzEsAdmin() && !qzWalletVerComo;
   const conCobro = d.filas.filter(f => f.neto > 0 || f.com != null); // sin notas de crédito que solo cuentan para la liquidación
   const meses = [...new Set(conCobro.map(f => f.mes))].sort(), ejs = [...new Set(conCobro.map(f => f.ej))].sort();
-  if (_cbw.mes && !meses.includes(_cbw.mes)) _cbw.mes = '';
+  // (2026-12-22) Filtro por AÑO y por MES (antes era una sola lista de meses). Años desde 2026, en orden.
+  const anios = [...new Set(meses.map(m => m.slice(0, 4)))].filter(a => a >= '2026').sort();
+  if (_cbw.anio === undefined || (_cbw.anio && !anios.includes(_cbw.anio))) _cbw.anio = anios[anios.length - 1] || '';
+  const mesesAnio = meses.filter(m => !_cbw.anio || m.slice(0, 4) === _cbw.anio);
+  if (_cbw.mes && !mesesAnio.includes(_cbw.mes)) _cbw.mes = '';
   if (!jefe || (_cbw.ej && !ejs.includes(_cbw.ej))) _cbw.ej = '';
-  const base = conCobro.filter(f => (!_cbw.mes || f.mes === _cbw.mes) && (!_cbw.ej || f.ej === _cbw.ej));
+  const base = conCobro.filter(f => (!_cbw.anio || String(f.mes).slice(0, 4) === _cbw.anio) && (!_cbw.mes || f.mes === _cbw.mes) && (!_cbw.ej || f.ej === _cbw.ej));
   const SEL = 'background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:7px 8px;font-size:12px;font-family:inherit';
   const mesTxt = m => PP_MESES[+m.slice(5) - 1] + ' ' + m.slice(0, 4);
-  let h = '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px"><select aria-label="Mes facturado" onchange="_cbw.mes=this.value;_cbw.todas=false;cbwPintar_()" style="' + SEL + '"><option value="">Todo desde ' + mesTxt(d.desde) + '</option>' + meses.map(m => '<option value="' + m + '"' + (m === _cbw.mes ? ' selected' : '') + '>' + mesTxt(m) + '</option>').join('') + '</select>' +
+  let h = '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px"><select aria-label="Año facturado" onchange="_cbw.anio=this.value;_cbw.mes=\'\';_cbw.todas=false;cbwPintar_()" style="' + SEL + '"><option value="">Todos los años</option>' + anios.map(a => '<option value="' + a + '"' + (a === _cbw.anio ? ' selected' : '') + '>' + a + '</option>').join('') + '</select>' +
+    '<select aria-label="Mes facturado" onchange="_cbw.mes=this.value;_cbw.todas=false;cbwPintar_()" style="' + SEL + '"><option value="">' + (_cbw.anio ? 'Todos los meses' : 'Todos los meses (todos los años)') + '</option>' + mesesAnio.map(m => '<option value="' + m + '"' + (m === _cbw.mes ? ' selected' : '') + '>' + (_cbw.anio ? PP_MESES[+m.slice(5) - 1] : mesTxt(m)) + '</option>').join('') + '</select>' +
     (jefe ? '<select aria-label="Ejecutiva" onchange="_cbw.ej=this.value;_cbw.todas=false;cbwPintar_()" style="' + SEL + '"><option value="">Todas las ejecutivas</option>' + ejs.map(e => '<option' + (e === _cbw.ej ? ' selected' : '') + ' value="' + esc(e) + '">' + esc(e) + '</option>').join('') + '</select>' : '') +
-    '<button onclick="cbwCargar_(\'leer\')" title="Volver a leer facturación y cobros (tarda más)" style="' + PP_BTN + '">↻</button>' +
+    '<button onclick="cbwCargar_(\'leer\')"' + (_cbw.actualizando ? ' disabled' : '') + ' title="Vuelve a leer Facturación Master y el último reporte de cobros subido. Para traer cobros nuevos, primero sube el reporte en Configuración/Otros → Plazos y cobros." style="' + PP_BTN + ';display:inline-flex;align-items:center;gap:6px' + (_cbw.actualizando ? ';opacity:.7;cursor:wait' : '') + '">' +
+      (_cbw.actualizando ? '⏳ Actualizando…' : '↻ Actualizar cobros') + (_cbw.ts && !_cbw.actualizando ? ' <span style="font-size:10.5px;color:var(--muted);font-weight:500">' + cbwHace_(_cbw.ts) + '</span>' : '') + '</button>' +
     '<span style="margin-left:auto;font-size:11.5px;color:var(--muted)">' + (d.corte ? 'Cobros hasta el ' + ppFechaCorta_(d.corte) : '⚠️ Falta subir el reporte de cobros') + (d.corteAb ? ' · partidas abiertas al ' + ppFechaCorta_(d.corteAb) : '') + ' · ' + cbwDias_(d.gracia) + ' de gracia' + (admin && !d.visible ? ' · oculto para las ejecutivas' : '') + '</span></div>';
   if (!d.corte) h += '<div style="background:rgba(245,158,11,.1);border:1px solid var(--accent);border-radius:12px;padding:14px 16px;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:12px;align-items:center"><div style="flex:1;min-width:240px"><b>Falta subir el reporte de cobros de SAP</b><div style="font-size:12px;color:var(--muted);margin-top:3px">De ahí salen los plazos, los pagos y los saldos. No tienes que escribir los plazos uno por uno.</div></div>' +
     (admin ? '<button onclick="cbIrSubir_()" style="' + PP_BTN_PRI + '">Ir a subirlo</button>' : '') + '</div>';
