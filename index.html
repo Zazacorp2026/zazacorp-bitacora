@@ -2289,32 +2289,91 @@ function cbwFacPagoHTML_(x, f, ocup) {
   // (2026-12-22) Abonos: cuánto se pagó y cuánto falta de esta factura
   return (f.liq ? ppPill_(falta < 0 ? 'Pagado de más ' + m2(-falta) : 'Abonado ' + m2(f.liq.com) + ' · falta ' + m2(falta), 'yellow') + ' ' : '') + (falta > 0 ? '<button onclick="event.stopPropagation();cbwLiquidar_(\'' + x.m + '\',false,\'' + esc(f.factura) + '\')"' + ocup + ' style="' + PP_BTN + ';padding:3px 8px;font-size:10.5px">' + (_cbw.liqOcupado === f.factura ? '⏳ Guardando…' : 'Registrar pago') + '</button>' : '') + quitar;
 }
+// (2026-12-22) Ventana propia de Nexus (centrada, mismo estilo), en vez de prompt()/confirm() del navegador.
+// Devuelve una promesa con los valores, o null si se cancela. validar(valores) devuelve un texto de error o ''.
+function nxDialogo_(o) {
+  return new Promise(res => {
+    let ov = document.getElementById('nxDlg'); if (ov) ov.remove();
+    ov = document.createElement('div'); ov.id = 'nxDlg';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:3000;display:flex;align-items:center;justify-content:center;padding:16px';
+    ov.innerHTML = '<div role="dialog" aria-modal="true" style="background:var(--surface2);border:1px solid var(--border);border-radius:14px;width:440px;max-width:100%;box-shadow:0 20px 60px rgba(0,0,0,.6);overflow:hidden">' +
+      '<div style="padding:16px 18px 12px;border-bottom:1px solid var(--border);display:flex;gap:10px;align-items:flex-start"><div style="flex:1"><div style="font-weight:800;font-size:15px">' + o.titulo + '</div>' + (o.subtitulo ? '<div style="font-size:12px;color:var(--muted);margin-top:3px">' + o.subtitulo + '</div>' : '') + '</div>' +
+      '<button data-x="no" aria-label="Cerrar" style="background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;line-height:1">✕</button></div>' +
+      '<div style="padding:14px 18px;display:flex;flex-direction:column;gap:12px">' + o.cuerpo + '<div id="nxDlgErr" style="display:none;font-size:12px;color:#f87171"></div></div>' +
+      '<div style="padding:12px 18px;border-top:1px solid var(--border);display:flex;gap:8px;justify-content:flex-end"><button data-x="no" style="padding:9px 16px;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--text);cursor:pointer;font-family:inherit">Cancelar</button>' +
+      '<button data-x="si" style="padding:9px 18px;border-radius:8px;border:none;background:' + (o.peligro ? '#ef4444;color:#fff' : 'var(--accent);color:#000') + ';font-weight:800;cursor:pointer;font-family:inherit">' + (o.botonSi || 'Aceptar') + '</button></div></div>';
+    document.body.appendChild(ov);
+    if (o.alAbrir) o.alAbrir(ov);
+    const leer = () => { const v = {}; ov.querySelectorAll('[data-campo]').forEach(e => { v[e.dataset.campo] = e.type === 'checkbox' ? e.checked : e.value; }); return v; };
+    const fin = v => { document.removeEventListener('keydown', tecla); ov.remove(); res(v); };
+    const si = () => { const v = leer(), err = o.validar ? o.validar(v) : ''; const el = ov.querySelector('#nxDlgErr'); if (err) { el.textContent = err; el.style.display = ''; return; } fin(v); };
+    const tecla = e => { if (e.key === 'Escape') fin(null); else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') si(); };
+    document.addEventListener('keydown', tecla);
+    ov.querySelectorAll('[data-x="no"]').forEach(b => b.onclick = () => fin(null));
+    ov.querySelector('[data-x="si"]').onclick = si;
+    ov.onclick = e => { if (e.target === ov) fin(null); };
+    ov.querySelectorAll('[data-campo]').forEach(e => e.addEventListener('input', () => { const el = ov.querySelector('#nxDlgErr'); el.style.display = 'none'; }));
+    setTimeout(() => { const pri = ov.querySelector('[data-foco]') || ov.querySelector('[data-campo]'); if (pri) pri.focus(); }, 50);
+  });
+}
+const NX_DLG_INP = 'width:100%;box-sizing:border-box;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;color:var(--text);font-family:inherit;font-size:14px';
+function nxDlgCampo_(etq, html) { return '<label style="display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted)">' + etq + html + '</label>'; }
+function nxDlgPin_(etq) { return nxDlgCampo_(etq || 'PIN', '<input data-campo="pin" type="password" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="••••" style="' + NX_DLG_INP + ';letter-spacing:4px">'); }
+function nxHoyISO_() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+async function nxPedirPinAdmin_(titulo, subtitulo) {
+  const v = await nxDialogo_({ titulo: '🔐 ' + titulo, subtitulo: subtitulo || 'PIN de administrador', cuerpo: nxDlgPin_('PIN de administrador'), botonSi: 'Confirmar', validar: x => x.pin ? '' : 'Escribe el PIN' });
+  return v ? v.pin : null;
+}
+
 async function cbwLiquidar_(mes, quitar, factura) {
   if (_cbw.liqOcupado) { showToast('⏳ Espera: se está guardando otro pago', 'info'); return; }
   const { ej, lista } = cbwLiqDatos_(_cbw.data), x = lista.find(l => l.m === mes); if (!x) return;
   const f = factura ? x.filas.find(y => y.factura === factura) : null; if (factura && !f) return;
-  const monto = f ? cbwFacFalta_(f) : x.debe, que = f ? 'Factura ' + f.factura.replace(/^\d{3}-\d{3}-0*/, '') + ' (' + f.cliente + ')' : cbwMesTxt_(mes);
+  const monto = f ? cbwFacFalta_(f) : x.debe, nom = ej.charAt(0) + ej.slice(1).toLowerCase();
+  const que = f ? 'Factura ' + esc(f.factura.replace(/^\d{3}-\d{3}-0*/, '')) + ' · ' + esc(f.cliente) : esc(cbwMesTxt_(mes)) + ' · ' + x.filas.length + ' facturas';
+  const conta = nxEsConta_(), m2 = n => '$' + cbwR2_(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   _cbw.liqOcupado = factura || mes; cbwPintar_();
   try {
-    let fecha = '', abono = null;
-    if (!quitar) {
-      // (2026-12-22) Pago total o abono: si escribe menos de lo que falta, queda como abono y el resto sigue pendiente
-      const a = prompt('¿Cuánto se le pagó a ' + ej + '?\n\n' + que + ': falta $' + monto.toFixed(2) + '\nDéjalo así si es el pago completo, o escribe un monto menor para registrar un abono.', monto.toFixed(2));
-      if (a == null) return;
-      const val = Number(String(a).replace(/[$\s]/g, '').replace(/,(?=\d{3}(\D|$))/g, '').replace(',', '.'));
-      if (!(val >= 0.01)) { showToast('❌ Escribe cuánto se pagó', 'error'); return; }
-      if (val > monto + 0.004) { showToast('❌ No puede ser mayor a lo que falta ($' + monto.toFixed(2) + ')', 'error'); return; }
-      if (val < monto - 0.004) abono = cbwR2_(val);
-      const v = prompt('¿Qué día se le pagó a ' + ej + '? (dd/mm/aaaa)\n\n' + que + ': ' + (abono != null ? 'abono de $' + abono.toFixed(2) + ' (quedan $' + cbwR2_(monto - abono).toFixed(2) + ')' : '$' + monto.toFixed(2)));
-      if (v == null) return;
-      if (!/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(v.trim())) { showToast('❌ Escribe la fecha así: 05/01/2027', 'error'); return; }
-      fecha = v.trim();
+    let v;
+    if (quitar) {
+      v = await nxDialogo_({ titulo: '↩ Quitar pagos registrados', subtitulo: que, peligro: true, botonSi: 'Quitar',
+        cuerpo: '<div style="font-size:13px;line-height:1.5">Se borran <b>todos</b> los pagos y abonos registrados ' + (f ? 'de esta factura' : 'de este mes') + ' (' + m2(f ? (f.liq ? f.liq.com : 0) : x.pag) + '). Queda en el historial.</div>' + (conta ? '' : nxDlgPin_('PIN de Configuración')),
+        validar: y => !conta && !y.pin ? 'Escribe tu PIN' : '' });
+      if (!v) return;
+    } else {
+      v = await nxDialogo_({ titulo: '💵 Registrar pago a ' + esc(nom), subtitulo: que, botonSi: 'Registrar',
+        cuerpo: '<div style="display:flex;justify-content:space-between;align-items:baseline;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px"><span style="font-size:12px;color:var(--muted)">Falta pagar</span><b style="font-family:\'DM Mono\',monospace;font-size:18px;color:var(--accent)">' + m2(monto) + '</b></div>' +
+          '<div style="display:flex;gap:8px"><label id="nxOpTot" style="flex:1;display:flex;align-items:center;gap:8px;border:1px solid var(--accent);border-radius:8px;padding:9px 10px;cursor:pointer;font-size:13px"><input type="radio" name="nxTipo" data-campo="total" value="1" checked> Pago completo</label>' +
+          '<label id="nxOpAb" style="flex:1;display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:8px;padding:9px 10px;cursor:pointer;font-size:13px"><input type="radio" name="nxTipo" value="0"> Abono (parcial)</label></div>' +
+          nxDlgCampo_('Monto pagado', '<input data-campo="monto" id="nxMonto" inputmode="decimal" value="' + monto.toFixed(2) + '" disabled style="' + NX_DLG_INP + ';font-family:\'DM Mono\',monospace;opacity:.6">') +
+          '<div id="nxQueda" style="font-size:12px;color:#fbbf24;display:none;margin-top:-6px"></div>' +
+          nxDlgCampo_('Fecha en que se le pagó', '<input data-campo="fecha" type="date" value="' + nxHoyISO_() + '" max="' + nxHoyISO_() + '" style="' + NX_DLG_INP + ';color-scheme:dark">') +
+          (conta ? '' : nxDlgPin_('PIN de Configuración')),
+        alAbrir: ov => {
+          const inp = ov.querySelector('#nxMonto'), tot = ov.querySelector('[data-campo="total"]'), q = ov.querySelector('#nxQueda');
+          const pintar = () => { const ab = !tot.checked; inp.disabled = !ab; inp.style.opacity = ab ? '1' : '.6'; ov.querySelector('#nxOpTot').style.borderColor = ab ? 'var(--border)' : 'var(--accent)'; ov.querySelector('#nxOpAb').style.borderColor = ab ? 'var(--accent)' : 'var(--border)'; if (!ab) inp.value = monto.toFixed(2); else { inp.focus(); inp.select(); } upd(); };
+          const upd = () => { const n = Number(String(inp.value).replace(/[$\s,]/g, '')); q.style.display = !tot.checked && n > 0 && n < monto ? '' : 'none'; q.textContent = 'Quedan ' + m2(monto - n) + ' pendientes de ' + (f ? 'esta factura' : 'este mes') + '.'; };
+          ov.querySelectorAll('input[name="nxTipo"]').forEach(r => r.onchange = pintar); inp.oninput = upd;
+        },
+        validar: y => {
+          const n = Number(String(y.monto).replace(/[$\s,]/g, ''));
+          if (!(n >= 0.01)) return 'Escribe cuánto se pagó';
+          if (n > monto + 0.004) return 'No puede ser mayor a lo que falta (' + m2(monto) + ')';
+          if (!y.fecha) return 'Elige la fecha del pago';
+          if (y.fecha > nxHoyISO_()) return 'La fecha no puede ser futura';
+          if (!conta && !y.pin) return 'Escribe tu PIN';
+          return '';
+        } });
+      if (!v) return;
     }
-    let pin = '';
-    if (nxEsConta_()) { if (quitar && !confirm('¿Quitar la marca de pagado de ' + que + '?')) return; }
-    else { pin = await cfgPedirPin_(quitar ? 'Quitar la marca de pagado' : abono != null ? 'Registrar abono $' + abono.toFixed(2) : 'Marcar pagado $' + monto.toFixed(2)); if (!pin) return; }
-    const r = await cfgPost_({ action: 'cbLiquidar', pin, ejecutiva: ej, mes, fecha, total: monto, abono, quitar: !!quitar, facturas: f ? [f.factura] : [] });
-    showToast('✅ Guardado' + (r.total != null && !quitar ? ' · $' + Number(r.total).toFixed(2) + (r.abono ? ' (abono; faltan $' + Number(r.falta).toFixed(2) + ')' : '') : ''), 'success');
+    let abono = null, fecha = '';
+    if (!quitar) {
+      const n = cbwR2_(Number(String(v.monto).replace(/[$\s,]/g, '')));
+      if (n < monto - 0.004) abono = n;
+      const p = v.fecha.split('-'); fecha = p[2] + '/' + p[1] + '/' + p[0];
+    }
+    const r = await cfgPost_({ action: 'cbLiquidar', pin: conta ? '' : v.pin, ejecutiva: ej, mes, fecha, total: monto, abono, quitar: !!quitar, facturas: f ? [f.factura] : [] });
+    showToast(quitar ? '✅ Pagos quitados' : '✅ ' + (r.abono ? 'Abono de $' + Number(r.total).toFixed(2) + ' registrado · faltan $' + Number(r.falta).toFixed(2) : 'Pago de $' + Number(r.total).toFixed(2) + ' registrado'), 'success');
     _cbw.liqOcupado = '';
     await cbwCargar_(true);
   } catch (e) { showToast('❌ ' + e.message, 'error'); }
@@ -11478,8 +11537,8 @@ async function movConfirmar_() {
   if (_movs.ocupado) return;
   if (!_movs.sel) { showToast('Elige la valla nueva', 'info'); return; }
   const motivo = (document.getElementById('movMotivo').value || '').trim() || 'Mantenimiento';
-  const pin = prompt('🔐 PIN de administrador para mover el contrato de ' + _movs.origen + ' a ' + _movs.sel + ':');
-  if (pin === null) return;
+  const pin = await nxPedirPinAdmin_('Mover contratación', 'De ' + _movs.origen + ' a ' + _movs.sel + ' · PIN de administrador');
+  if (!pin) return;
   _movs.ocupado = true; const btn = document.getElementById('movBtn'); if (btn) { btn.disabled = true; btn.textContent = '⏳ Moviendo…'; }
   try {
     const r = await cfgPost_({ action: 'movMover', origen: _movs.origen, destino: _movs.sel, motivo, pin });
@@ -11493,8 +11552,8 @@ async function movConfirmar_() {
 async function movRegresar_(id) {
   if (_movs.ocupado) return;
   const m = _movs.lista.find(x => x.id === id); if (!m) return;
-  const pin = prompt('🔐 PIN de administrador para regresar el contrato de ' + (m.cliente || '') + ' a ' + m.origen + ':');
-  if (pin === null) return;
+  const pin = await nxPedirPinAdmin_('Regresar contrato', esc(m.cliente || '') + ' vuelve a ' + m.origen + ' · PIN de administrador');
+  if (!pin) return;
   _movs.ocupado = true; showToast('⏳ Regresando contrato…', 'info');
   try {
     const r = await cfgPost_({ action: 'movRegresar', id, pin });
@@ -11506,8 +11565,8 @@ async function movRegresar_(id) {
 }
 async function movTerminar_(codigo) {
   if (_movs.ocupado) return;
-  const pin = prompt('🔐 PIN de administrador para terminar el mantenimiento de ' + codigo + ':');
-  if (pin === null) return;
+  const pin = await nxPedirPinAdmin_('Terminar mantenimiento', codigo + ' · PIN de administrador');
+  if (!pin) return;
   _movs.ocupado = true; showToast('⏳ Terminando mantenimiento…', 'info');
   try {
     const r = await cfgPost_({ action: 'movTerminarMant', codigo, pin });
