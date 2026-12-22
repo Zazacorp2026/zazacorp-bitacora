@@ -601,7 +601,7 @@
     <img id="headerLogo" style="height:48px;width:auto" alt="Zazacorp">
   </div>
   <div class="header-right">
-    <button onclick="forzarRecarga()" title="Sincronizar con el servidor" style="background:#f59e0b;border:none;border-radius:8px;color:#111;font-size:12.5px;font-weight:800;letter-spacing:.3px;padding:7px 14px;cursor:pointer;font-family:'Space Grotesk',sans-serif;transition:all .2s" onmouseover="this.style.background='#fbbf24'" onmouseout="this.style.background='#f59e0b'">↻ SINCRONIZAR</button>
+    <button id="btnSincronizar" onclick="forzarRecarga()" title="Sincronizar con el servidor" style="background:#f59e0b;border:none;border-radius:8px;color:#111;font-size:12.5px;font-weight:800;letter-spacing:.3px;padding:7px 14px;cursor:pointer;font-family:'Space Grotesk',sans-serif;transition:all .2s" onmouseover="this.style.background='#fbbf24'" onmouseout="this.style.background='#f59e0b'">↻ SINCRONIZAR</button>
     <a href="manual.html" target="_blank" title="Manual de usuario" style="background:transparent;border:1px solid var(--border);border-radius:6px;color:var(--muted);font-size:11px;padding:4px 10px;cursor:pointer;font-family:'Space Grotesk',sans-serif;transition:all .2s;text-decoration:none;display:inline-flex;align-items:center;gap:4px" onmouseover="this.style.borderColor='var(--accent)';this.style.color='var(--accent)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--muted)'">📖 Manual</a>
     <div class="stat-pill sp-green" id="st-disp">● – DISP.</div>
     <div class="stat-pill sp-yellow" id="st-res">● – RESERV.</div>
@@ -612,7 +612,7 @@
       <button id="bellBtn" onclick="campanaAbrir()" title="Pendientes por autorizar y novedades" aria-label="Avisos" style="background:transparent;border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:14px;padding:3px 9px;cursor:pointer;position:relative">🔔<span id="bellBadge" style="display:none;position:absolute;top:-7px;right:-7px;min-width:17px;height:17px;line-height:17px;border-radius:9px;background:#ef4444;color:#fff;font-size:10px;font-weight:800;text-align:center;padding:0 4px"></span></button>
     </div>
     <button id="iaFabBtn" onclick="iaToggleChat()" title="Asistente de estrategia (IA)" aria-label="Asistente de IA" style="display:none;background:transparent;border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:14px;padding:3px 9px;cursor:pointer">🤖</button>
-    <div class="user-badge" id="userBadge" onclick="cerrarSesion()" title="Click para cerrar sesión">
+    <div class="user-badge" id="userBadge" onclick="nxBadgeClick_(event)" title="Click para cerrar sesión (Jorge: ver como otro usuario)">
       <span id="userBadgeName">–</span>
       <span style="font-size:10px;opacity:.6">✕ salir</span>
     </div>
@@ -772,6 +772,7 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbyTlN29P6a_52u7vmAk9hwG
       try {
         const parsed = JSON.parse(opts.body);
         parsed.token = sessionStorage.getItem('zz_token') || '';
+        const como = nxComo_(); if (como && parsed.action !== 'nxFbToken') parsed.comoUsuario = como;
         opts = Object.assign({}, opts, { body: JSON.stringify(parsed) });
       } catch (e) { /* body no era JSON (no debería pasar hacia API_URL), se deja igual */ }
     }
@@ -781,6 +782,7 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbyTlN29P6a_52u7vmAk9hwG
     if ((!opts || !opts.method || opts.method === 'GET') && typeof url === 'string' && url.indexOf(API_URL) === 0 && url.indexOf('token=') === -1) {
       const sep = url.indexOf('?') === -1 ? '?' : '&';
       url = url + sep + 'token=' + encodeURIComponent(sessionStorage.getItem('zz_token') || '');
+      const como = nxComo_(); if (como) url += '&comoUsuario=' + encodeURIComponent(como);
     }
     const esLlamadaBackend = typeof url === 'string' && url.indexOf(API_URL) === 0;
     const promesa = _fetchOriginal(url, opts);
@@ -1014,6 +1016,57 @@ function aplicarPermisoComercialGeneral() {
 //  Todo se valida otra vez en el servidor (solo JORGE + PIN); ocultar la pestaña no es la seguridad.
 // ══════════════════════════════════════════════════════════════
 let _cfg = null; // { data, draft, sub }
+// ── (2026-12-22) "Ver como" (solo Jorge) y usuarios de CONTABILIDAD ──
+// Ver como: Jorge elige un usuario en el botón de su nombre; la página se recarga mostrando Nexus como esa persona.
+// El servidor responde con los permisos de esa persona y no deja guardar nada (solo mirar).
+// Contabilidad: solo Wallet → Comisiones, Cobranza y Liquidación de las ejecutivas con acuerdo (hoy Zulia).
+let NX_CONTA = [], NX_CONTA_VE = ['ZULIA'];
+function nxComo_() { return sessionStorage.getItem('zz_usuario') === 'JORGE' ? (sessionStorage.getItem('zz_como') || '') : ''; }
+function nxEsConta_() { const u = (_usuarioActual || '').toUpperCase(); return !!u && u !== 'JORGE' && ((sessionStorage.getItem('zz_conta') === '1' && !nxComo_()) || NX_CONTA.includes(u)); }
+function nxAplicarModoConta_() {
+  if (!nxEsConta_()) return false;
+  document.body.classList.add('nx-conta');
+  if (!document.getElementById('nxContaCss')) {
+    const st = document.createElement('style'); st.id = 'nxContaCss';
+    st.textContent = '.nx-conta .tabs .tab:not(#tabWallet),.nx-conta #mainToolbar,.nx-conta .stat-pill,.nx-conta #btnSincronizar,.nx-conta #bellWrap,.nx-conta #iaFabBtn{display:none!important}';
+    document.head.appendChild(st);
+  }
+  const ve = (sessionStorage.getItem('zz_conta_ve') || '').split(',').filter(Boolean);
+  qzWalletVerComo = (ve.length ? ve : NX_CONTA_VE)[0] || 'ZULIA';
+  aplicarPermisoWallet();
+  if (state.tab !== 'wallet') switchTab('wallet');
+  return true;
+}
+function nxVerComoEntrar_(n) {
+  if (sessionStorage.getItem('zz_usuario') !== 'JORGE') return;
+  if (n && n !== 'JORGE') sessionStorage.setItem('zz_como', n); else sessionStorage.removeItem('zz_como');
+  swrLimpiar_(); location.reload();
+}
+function nxBannerComo_() {
+  const como = nxComo_(); let b = document.getElementById('nxComoBanner');
+  if (!como) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'nxComoBanner'; document.body.prepend(b); }
+  b.style.cssText = 'position:sticky;top:0;z-index:9999;background:#1d4ed8;color:#fff;font-size:12.5px;padding:7px 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center';
+  b.innerHTML = '👁 Estás viendo Nexus como <b>' + esc(cfgTitulo_(como)) + '</b> — solo para mirar: no se guarda ningún cambio.' +
+    '<button onclick="nxVerComoEntrar_(\'\')" style="background:#fff;color:#1d4ed8;border:none;border-radius:6px;font-weight:800;padding:4px 10px;cursor:pointer;font-family:inherit">Volver a Jorge</button>';
+}
+// Botón con el nombre: Jorge abre la lista de usuarios; los demás, cerrar sesión (como siempre)
+function nxBadgeClick_(ev) {
+  if (sessionStorage.getItem('zz_usuario') !== 'JORGE') return cerrarSesion();
+  let m = document.getElementById('nxUsrMenu');
+  if (m) { m.remove(); return; }
+  const como = nxComo_(), badge = document.getElementById('userBadge'), r = badge.getBoundingClientRect();
+  m = document.createElement('div'); m.id = 'nxUsrMenu';
+  m.style.cssText = 'position:fixed;z-index:10000;top:' + (r.bottom + 6) + 'px;right:' + Math.max(8, window.innerWidth - r.right) + 'px;min-width:230px;max-height:70vh;overflow:auto;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.45);padding:6px;font-size:12.5px';
+  const it = (txt, on, act, sub) => '<button onclick="' + on + '" style="display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;background:' + (act ? 'rgba(245,158,11,.12)' : 'transparent') + ';border:none;border-radius:7px;color:' + (act ? 'var(--accent)' : 'var(--text)') + ';padding:7px 9px;cursor:pointer;font-family:inherit;font-size:12.5px"><span>' + txt + '</span>' + (sub ? '<span style="font-size:10.5px;color:var(--muted)">' + sub + '</span>' : '') + '</button>';
+  const otros = USUARIOS_NOMBRES.filter(n => n !== 'JORGE').slice().sort();
+  m.innerHTML = '<div style="font-size:10.5px;color:var(--muted);font-weight:700;padding:4px 9px 6px">👁 VER NEXUS COMO…</div>' +
+    it('Jorge (yo)', "nxVerComoEntrar_('')", !como) +
+    otros.map(n => it(esc(cfgTitulo_(n)), "nxVerComoEntrar_('" + esc(n) + "')", como === n, NX_CONTA.includes(n) ? 'contabilidad' : '')).join('') +
+    '<div style="border-top:1px solid var(--border);margin:6px 0"></div>' + it('✕ Cerrar sesión', "document.getElementById('nxUsrMenu').remove();cerrarSesion()");
+  document.body.appendChild(m);
+  setTimeout(() => document.addEventListener('click', function fuera(e) { const x = document.getElementById('nxUsrMenu'); if (!x || (!x.contains(e.target) && !badge.contains(e.target))) { if (x) x.remove(); document.removeEventListener('click', fuera, true); } }, true), 0);
+}
 function aplicarPermisoConfig() {
   const ok = (_usuarioActual || '').toUpperCase() === 'JORGE';
   const tab = document.getElementById('tabConfig');
@@ -1774,7 +1827,7 @@ async function cbArchivo_(ev) {
 // ── Wallet → Cobranza ──
 function cbwBoton_() {
   const b = (on, txt) => '<button onclick="cbwVer_(' + on + ')" style="' + PP_BTN + (String(_cbw.on) === String(on).replace(/'/g, '') ? ';border-color:var(--accent);color:var(--accent)' : '') + '">' + txt + '</button>';
-  return '<span style="display:inline-flex;gap:6px">' + b(false, '💰 Comisiones') + b(true, '⏱ Cobranza') + (qzEsAdmin() ? b('\'liq\'', '💵 Liquidación') : '') + '</span>';
+  return '<span style="display:inline-flex;gap:6px">' + b(false, '💰 Comisiones') + b(true, '⏱ Cobranza') + (qzEsAdmin() || nxEsConta_() ? b('\'liq\'', '💵 Liquidación') : '') + '</span>';
 }
 function cbwVer_(on) { _cbw.on = on; _cbw.todas = false; renderWallet(document.getElementById('mainContent')); }
 async function cbwCargar_(forzar) {
@@ -1841,8 +1894,8 @@ function cbwPintar_() {
   const d = _cbw.data;
   if (!d) { board.innerHTML = '<div class="empty"><p>⏳ Cruzando facturas con cobros…</p><p style="font-size:11.5px;color:var(--muted)">La primera vez, o cuando cambia la facturación, tarda más.</p></div>'; return; }
   if (d.oculto) { board.innerHTML = '<div class="empty"><p>La cobranza todavía no está disponible.</p></div>'; return; }
-  if (_cbw.on === 'liq' && qzEsAdmin()) { board.innerHTML = cbwLiq_(d); return; }
-  const jefe = !qzWalletModoEjecutiva_(), admin = qzEsAdmin() && !qzWalletVerComo;
+  if (_cbw.on === 'liq' && (qzEsAdmin() || nxEsConta_())) { board.innerHTML = cbwLiq_(d); return; }
+  const jefe = !qzWalletModoEjecutiva_() || nxEsConta_(), admin = qzEsAdmin() && !qzWalletVerComo;
   const conCobro = d.filas.filter(f => f.neto > 0 || f.com != null); // sin notas de crédito que solo cuentan para la liquidación
   const meses = [...new Set(conCobro.map(f => f.mes))].sort(), ejs = [...new Set(conCobro.map(f => f.ej))].sort();
   // (2026-12-22) Filtro por AÑO y por MES (antes era una sola lista de meses). Años desde 2026, en orden.
@@ -1859,6 +1912,7 @@ function cbwPintar_() {
     (jefe ? '<select aria-label="Ejecutiva" onchange="_cbw.ej=this.value;_cbw.todas=false;cbwPintar_()" style="' + SEL + '"><option value="">Todas las ejecutivas</option>' + ejs.map(e => '<option' + (e === _cbw.ej ? ' selected' : '') + ' value="' + esc(e) + '">' + esc(e) + '</option>').join('') + '</select>' : '') +
     '<button onclick="cbwCargar_(\'leer\')"' + (_cbw.actualizando ? ' disabled' : '') + ' title="Vuelve a leer Facturación Master y el último reporte de cobros subido. Para traer cobros nuevos, primero sube el reporte en Configuración/Otros → Plazos y cobros." style="' + PP_BTN + ';display:inline-flex;align-items:center;gap:6px' + (_cbw.actualizando ? ';opacity:.7;cursor:wait' : '') + '">' +
       (_cbw.actualizando ? '⏳ Actualizando…' : '↻ Actualizar cobros') + (_cbw.ts && !_cbw.actualizando ? ' <span style="font-size:10.5px;color:var(--muted);font-weight:500">' + cbwHace_(_cbw.ts) + '</span>' : '') + '</button>' +
+    (jefe ? '<button id="cbwXlsDet" onclick="cbwExcelDetalle_()" title="Excel con lo que se ve abajo (filtros incluidos): cada factura con sus líneas y fórmulas, y un resumen por mes en que se le paga a la ejecutiva" style="' + PP_BTN_PRI + '">⬇ Excel detallado</button>' : '') +
     '<span style="margin-left:auto;font-size:11.5px;color:var(--muted)">' + (d.corte ? 'Cobros hasta el ' + ppFechaCorta_(d.corte) : '⚠️ Falta subir el reporte de cobros') + (d.corteAb ? ' · partidas abiertas al ' + ppFechaCorta_(d.corteAb) : '') + ' · ' + cbwDias_(d.gracia) + ' de gracia' + (admin && !d.visible ? ' · oculto para las ejecutivas' : '') + '</span></div>';
   if (!d.corte) h += '<div style="background:rgba(245,158,11,.1);border:1px solid var(--accent);border-radius:12px;padding:14px 16px;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:12px;align-items:center"><div style="flex:1;min-width:240px"><b>Falta subir el reporte de cobros de SAP</b><div style="font-size:12px;color:var(--muted);margin-top:3px">De ahí salen los plazos, los pagos y los saldos. No tienes que escribir los plazos uno por uno.</div></div>' +
     (admin ? '<button onclick="cbIrSubir_()" style="' + PP_BTN_PRI + '">Ir a subirlo</button>' : '') + '</div>';
@@ -1880,6 +1934,7 @@ function cbwPintar_() {
   h += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">' + Object.keys(CBW_FILTROS).map(k => '<button onclick="_cbw.filtro=\'' + k + '\';_cbw.todas=false;cbwPintar_()" style="' + PP_BTN + (k === _cbw.filtro ? ';border-color:var(--accent);color:var(--accent)' : '') + '">' + CBW_FILTROS[k][0] + ' (' + base.filter(CBW_FILTROS[k][1]).length + ')</button>').join('') + '</div>';
   const orden = f => ['EN_GRACIA', 'FALTA_REPORTE', 'EN_PLAZO', 'VENCIDA', 'SIN_PLAZO', 'CERRADA', 'SIN_FACTURA', 'NO_ABIERTA', 'TARDE_SIN_DIA', 'COBRADA_TARDE', 'COBRADA_GRACIA', 'COBRADA_SIN_DIA', 'COBRADA'].indexOf(f.cod);
   const lista = base.filter(CBW_FILTROS[_cbw.filtro][1]).sort((a, b) => (orden(a) - orden(b)) || (a.vence < b.vence ? -1 : a.vence > b.vence ? 1 : 0));
+  _cbw.listaExp = lista; // (2026-12-22) lo que se ve con los filtros → Excel detallado
   const ver = _cbw.todas ? lista : lista.slice(0, 60);
   const cols = ['Factura'].concat(jefe ? ['Ejecutiva'] : [], ['Cliente', 'Marca', 'Neto sin IVA', '¿Pagada?', 'Saldo con IVA'], conCom.length ? ['Comisión'] : [], ['Vence', 'Estado', conCom.length ? 'Tipo y %' : 'Tipo'], admin ? [''] : []);
   const der = { 'Neto sin IVA': 1, 'Saldo con IVA': 1, 'Comisión': 1 }, mono = ';font-family:\'DM Mono\',monospace';
@@ -1980,6 +2035,106 @@ function cbwDetalleHTML_(f, d) {
   h += '<div style="' + K + ';margin-top:8px">Clic otra vez en la fila para cerrar.</div></div>';
   return h;
 }
+// ── (2026-12-22) Cobranza → Excel detallado para contabilidad ──
+// Cada factura es una fila de total con sus líneas debajo (agrupadas: se pliegan con el [-] de Excel), igual que el detalle abierto.
+// Base y comisión de cada línea van con fórmula; la hoja "Por mes a pagar" suma con SUMIFS desde el detalle.
+function cbwLineasCom_(f, x) {
+  const ls = x.lineas || [], cab = x.cab || {}, ded = cab.agencia ? cab.agencia.comision + cab.agencia.over : 0;
+  const sinTil = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
+  const esProdL = l => /^(PRODUCCI|SERVICIO|MATERIA PRIMA)/.test(sinTil(l.tipo)) || (sinTil(l.tipo).indexOf('ALQUILER') === 0 && /^(SERVICIO\s+(DE\s+)?)?(DESMONTAJE|DESINSTALACION|CAMBIO|INSTALACION|PRODUCCION|TROQUEL)/.test(sinTil(l.desc)));
+  const esAlqL = l => sinTil(l.tipo).indexOf('ALQUILER') === 0 && !esProdL(l);
+  const prodComisiona = ((f.tipos || {})['Producción'] || []).length > 0 || (f.previa != null ? f.previaProd : f.comProd) > 0;
+  const baseL = l => esAlqL(l) ? (ded ? l.bruto * (1 - ded) : l.neto) : esProdL(l) && prodComisiona ? l.neto : 0;
+  const com = f.previa != null ? f.previa : f.com, comTot = com != null ? Number(com) : null;
+  const comProd = f.previa != null ? (f.previaProd || 0) : (f.comProd || 0), comAlq = comTot == null ? 0 : comTot - comProd;
+  const sumB = fn => ls.filter(fn).reduce((a, l) => a + baseL(l), 0), bAlq = sumB(esAlqL), bProd = sumB(l => !esAlqL(l) && esProdL(l));
+  return { ded, comTot, filas: ls.map(l => {
+    const alq = esAlqL(l), prod = !alq && esProdL(l), base = baseL(l), t = alq ? 'Alquiler' : 'Producción';
+    const c = comTot == null ? null : alq ? (bAlq ? comAlq * base / bAlq : 0) : prod ? (bProd ? comProd * base / bProd : 0) : 0;
+    const p1 = ((f.tipos || {})[t] || []).length === 1 ? f.tipos[t][0] : null;
+    const pct = c == null || !base ? (base ? p1 : 0) : p1 != null && Math.abs(base * p1 - c) < 0.006 ? p1 : c / base;
+    return { l, alq, prod, base, pct, com: c };
+  }) };
+}
+async function cbwExcelDetalle_() {
+  const d = _cbw.data, lista = (_cbw.listaExp || []).filter(f => /^\d{3}-/.test(f.factura));
+  if (!lista.length) { showToast('No hay facturas con estos filtros', 'error'); return; }
+  const b = document.getElementById('cbwXlsDet'), txt0 = b ? b.textContent : '';
+  if (b) { b.disabled = true; b.textContent = '⏳ Leyendo ' + lista.length + ' facturas…'; }
+  try {
+    const r = await cfgPost_({ action: 'cbFacturasDetalle', facturas: lista.map(f => f.factura) }), det = r.det || {};
+    if (b) b.textContent = '⏳ Armando Excel…';
+    await ledCargarExcelJS_();
+    const wb = new ExcelJS.Workbook(), M = '"$"#,##0.00;-"$"#,##0.00', P = '0.00%', D = 'dd/mm/yyyy', F = s => s ? new Date(String(s).slice(0, 10) + 'T00:00:00Z') : null, R2 = cbwR2_;
+    const RES = f => f.previa != null ? 'Se paga (ene-jul)' : ({ GANADA: 'Se paga', POR_GANAR: 'Por ganar', PERDIDA: 'Fuera de plazo', CONFIRMAR: 'Por confirmar' })[f.est] || (f.com == null ? 'Sin calcular' : '');
+    const mesPago = f => { const m = cbwMesPago_(f); return m ? cbwMesTxt_(m) : ''; };
+    const ordenM = f => cbwMesPago_(f) || '9999';
+    const filas = lista.slice().sort((a, b2) => ordenM(a) < ordenM(b2) ? -1 : ordenM(a) > ordenM(b2) ? 1 : (a.pago || a.vence || '') < (b2.pago || b2.vence || '') ? -1 : 1);
+    const ejs = [...new Set(filas.map(f => f.ej))].join(', ');
+    const sub = 'Cobros al ' + (d.corte ? ppFechaCorta_(d.corte) : '—') + (d.corteAb ? ' · partidas abiertas al ' + ppFechaCorta_(d.corteAb) : '') + ' · ' + d.gracia + ' días de gracia · generado el ' + ppFechaCorta_(d.hoy || new Date().toISOString().slice(0, 10));
+    // ── Detalle ──
+    const cols = [['Factura', 20], ['Cliente', 30], ['Marca', 18], ['Tipo', 18], ['Descripción', 46], ['Cant.', 7], ['Bruto', 13, M], ['Descuento', 12, M], ['Neto', 13, M], ['IVA', 12, M], ['% agencia', 10, P], ['Base comisión', 14, M], ['% comisión', 10, P], ['Comisión', 13, M],
+      ['Facturada', 12, D], ['Plazo (días)', 9], ['Vence', 12, D], ['Límite con gracia', 12, D], ['Pagó el cliente', 14, D], ['Mes a pagar a la ejecutiva', 20], ['Resultado', 15], ['Estado', 40], ['Ya pagado a la ejecutiva', 13, M], ['Fecha pago ejecutiva', 12, D], ['Ejecutiva', 14]];
+    const S = wb.addWorksheet('Por mes a pagar', { views: [{ showGridLines: false }] }); // primero: se llena al final
+    const ws = wb.addWorksheet('Detalle por factura', { views: [{ state: 'frozen', ySplit: 4, xSplit: 1 }], properties: { outlineProperties: { summaryBelow: false } } });
+    ws.columns = cols.map(c => ({ width: c[1], style: c[2] ? { numFmt: c[2] } : {} }));
+    ws.getCell('A1').value = 'Cobranza detallada · ' + ejs; ws.getCell('A1').font = { bold: true, size: 14 };
+    ws.getCell('A2').value = sub + '. Cada factura (fila resaltada) tiene sus líneas debajo; usa los botones 1 / 2 a la izquierda para plegarlas o abrirlas.'; ws.getCell('A2').font = { size: 10, color: { argb: 'FF6B7280' } };
+    const hr = ws.getRow(4); hr.values = cols.map(c => c[0]); hr.height = 30;
+    cols.forEach((c, i) => { const x = hr.getCell(i + 1); x.numFmt = 'General'; x.font = { bold: true, color: { argb: 'FFFFFFFF' } }; x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1A2B4A' } }; x.alignment = { wrapText: true, vertical: 'middle' }; });
+    let n = 4; const sinLineas = [];
+    filas.forEach(f => {
+      const x = det[f.factura], calc = x ? cbwLineasCom_(f, x) : { ded: 0, comTot: f.previa != null ? f.previa : f.com, filas: [] }, cab = (x && x.cab) || {};
+      if (!x) sinLineas.push(f.factura);
+      const top = ++n, a = top + 1, z = top + calc.filas.length, rango = l => calc.filas.length ? { formula: 'SUM(' + l + a + ':' + l + z + ')' } : null;
+      const tot = k => R2(calc.filas.reduce((s2, y) => s2 + (Number(y.l[k]) || 0), 0));
+      const sumF = (l, v) => calc.filas.length ? { formula: 'SUM(' + l + a + ':' + l + z + ')', result: v } : v;
+      const fecha = cab.fecha || f.emision || '';
+      const row = ws.getRow(top);
+      row.values = [f.factura, f.cliente, f.marcas, 'TOTAL FACTURA', calc.filas.length + (calc.filas.length === 1 ? ' línea' : ' líneas') + (cab.contrato ? ' · contrato ' + cab.contrato : '') + (cab.formaPago ? ' · ' + cab.formaPago : ''), null,
+        sumF('G', tot('bruto')), sumF('H', tot('desc$')), sumF('I', tot('neto')), sumF('J', tot('iva')), calc.ded || null, sumF('L', R2(calc.filas.reduce((s2, y) => s2 + y.base, 0))), null,
+        calc.comTot == null ? null : sumF('N', R2(calc.comTot)), F(fecha), f.plazo, F(f.vence), F(f.limite), F(f.pago) || (f.entre ? 'entre ' + ppFechaCorta_(f.entre[0]) + ' y ' + ppFechaCorta_(f.entre[1]) : f.cobro === 'SI' ? 'sin fecha' : null),
+        mesPago(f) || null, RES(f), cbwEstado_(f, d)[0], f.liq ? f.liq.com : null, f.liq ? F(f.liq.fecha) : null, f.ej];
+      row.font = { bold: true }; row.eachCell({ includeEmpty: true }, c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF4E0' } }; });
+      row.getCell(14).font = { bold: true, color: { argb: 'FFC2410C' } };
+      calc.filas.forEach(y => {
+        const i = ++n, l = y.l, rr = ws.getRow(i);
+        rr.values = [f.factura, null, l.marca, l.tipo, l.desc, l.cant, l.bruto, l['desc$'], l.neto, l.iva, y.alq && calc.ded ? calc.ded : null,
+          y.base ? (y.alq && calc.ded ? { formula: 'G' + i + '*(1-K' + i + ')', result: R2(y.base) } : { formula: 'I' + i, result: y.base }) : 0,
+          y.base && y.pct != null ? y.pct : null, y.com == null ? null : y.base && y.pct != null ? { formula: 'L' + i + '*M' + i, result: y.com } : R2(y.com)];
+        rr.outlineLevel = 1; rr.getCell(1).font = { color: { argb: 'FF9CA3AF' }, size: 9 };
+        if (!y.base) rr.getCell(12).note = y.alq || y.prod ? 'No comisiona' : 'No es alquiler ni producción: no comisiona';
+      });
+    });
+    ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: Math.max(4, n), column: cols.length } };
+    // ── Resumen por mes a pagar (fórmulas sobre el detalle; solo cuentan las filas TOTAL FACTURA) ──
+    S.columns = [{ width: 38 }, { width: 10 }, { width: 15, style: { numFmt: M } }, { width: 15, style: { numFmt: M } }, { width: 15, style: { numFmt: M } }];
+    S.getCell('A1').value = 'Cuánto se le paga a ' + ejs + ' por mes'; S.getCell('A1').font = { bold: true, size: 14 };
+    S.getCell('A2').value = 'Desde agosto: mes en que el cliente pagó, si pagó dentro de su plazo + gracia. Enero a julio: mes facturado. Solo incluye las facturas del filtro que tenías en Nexus.'; S.getCell('A2').font = { size: 10, color: { argb: 'FF6B7280' } };
+    const det1 = "'Detalle por factura'!", cr = (c) => det1 + '$' + c + '$5:$' + c + '$' + Math.max(5, n);
+    const cabS = S.getRow(4); cabS.values = ['Mes a pagar', 'Facturas', 'Comisión', 'Ya pagado', 'Por pagar']; cabS.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    [1, 2, 3, 4, 5].forEach(i => { cabS.getCell(i).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1A2B4A' } }; });
+    const meses = [...new Set(filas.map(mesPago).filter(Boolean))];
+    let k = 4;
+    meses.forEach(m => {
+      const i = ++k, fs = filas.filter(f => mesPago(f) === m), c = R2(fs.reduce((a, f) => a + (cbwCom_(f) || 0), 0)), p = R2(fs.reduce((a, f) => a + (f.liq ? f.liq.com : 0), 0));
+      S.getRow(i).values = [m, { formula: 'COUNTIFS(' + cr('T') + ',A' + i + ',' + cr('D') + ',"TOTAL FACTURA")', result: fs.length }, { formula: 'SUMIFS(' + cr('N') + ',' + cr('T') + ',A' + i + ',' + cr('D') + ',"TOTAL FACTURA")', result: c },
+        { formula: 'SUMIFS(' + cr('W') + ',' + cr('T') + ',A' + i + ',' + cr('D') + ',"TOTAL FACTURA")', result: p }, { formula: 'C' + i + '-D' + i, result: R2(c - p) }];
+    });
+    const t = ++k, sumC = (l, v) => meses.length ? { formula: 'SUM(' + l + '5:' + l + (t - 1) + ')', result: v } : 0;
+    const tot = (g) => R2(filas.filter(f => mesPago(f)).reduce((a, f) => a + g(f), 0));
+    S.getRow(t).values = ['Total a pagar', sumC('B', filas.filter(f => mesPago(f)).length), sumC('C', tot(f => cbwCom_(f) || 0)), sumC('D', tot(f => f.liq ? f.liq.com : 0)), sumC('E', tot(f => (cbwCom_(f) || 0) - (f.liq ? f.liq.com : 0)))]; S.getRow(t).font = { bold: true };
+    k += 2; S.getCell('A' + k).value = 'Todavía no se paga'; S.getCell('A' + k).font = { bold: true };
+    ['Por ganar', 'Por confirmar', 'Fuera de plazo'].forEach(res => {
+      const i = ++k, fs = filas.filter(f => RES(f) === res), c = R2(fs.reduce((a, f) => a + (f.com || 0), 0));
+      S.getRow(i).values = [res + (res === 'Fuera de plazo' ? ' (no se paga)' : ''), { formula: 'COUNTIFS(' + cr('U') + ',"' + res + '",' + cr('D') + ',"TOTAL FACTURA")', result: fs.length }, { formula: 'SUMIFS(' + cr('N') + ',' + cr('U') + ',"' + res + '",' + cr('D') + ',"TOTAL FACTURA")', result: c }];
+    });
+    const nom = 'Cobranza_detallada_' + ejs.replace(/[^A-Z0-9]+/gi, '-') + '_' + (_cbw.mes || _cbw.anio || 'todo') + '.xlsx';
+    descargarBlob_(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), nom);
+    showToast('✅ Excel listo · ' + filas.length + ' facturas' + (sinLineas.length ? ' (' + sinLineas.length + ' sin líneas en Facturación Master)' : ''), 'success');
+  } catch (e) { showToast('❌ No se pudo armar el Excel: ' + ((e && e.message) || 'revisa tu conexión'), 'error'); }
+  const b2 = document.getElementById('cbwXlsDet'); if (b2) { b2.disabled = false; b2.textContent = txt0 || '⬇ Excel detallado'; }
+}
 // ── (2026-12-21) Wallet → Liquidación: cuánto se le paga a la ejecutiva cada mes ──
 // La comisión se paga en el mes en que el cliente pagó la factura, si pagó dentro de plazo + gracia.
 // Antes del acuerdo (enero a julio) se paga por mes facturado, sin regla de cobro.
@@ -2006,7 +2161,7 @@ function cbwLiq_(d) {
   const TD = PP_TD, MO = ';text-align:right;font-family:\'DM Mono\',monospace', nom = ej.charAt(0) + ej.slice(1).toLowerCase(), previos = lista.filter(x => x.previo), nuevos = lista.filter(x => !x.previo);
   let h = '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px"><div style="flex:1;min-width:240px"><div style="font-size:15px;font-weight:800">Liquidación de ' + esc(nom) + '</div><div style="font-size:12px;color:var(--muted)">Cuánto se le debe por mes y qué ya se le pagó.</div></div>' +
     (ejs.length > 1 ? '<select aria-label="Ejecutiva" onchange="_cbw.ej=this.value;_cbw.masa=null;cbwPintar_()" style="' + PP_INP + '">' + ejs.map(e => '<option' + (e === ej ? ' selected' : '') + '>' + esc(e) + '</option>').join('') + '</select>' : '') +
-    '<input type="file" id="cbwMasaFile" accept=".xlsx,.xls,.csv" style="display:none" onchange="cbwMasaLeer_(event)"><button onclick="document.getElementById(\'cbwMasaFile\').click()" style="' + PP_BTN + '"' + (_cbw.leyendo ? ' disabled' : '') + '>' + (_cbw.leyendo ? '⏳ Revisando…' : '⬆ Subir lo ya pagado') + '</button>' +
+    (!qzEsAdmin() ? '' : '<input type="file" id="cbwMasaFile" accept=".xlsx,.xls,.csv" style="display:none" onchange="cbwMasaLeer_(event)"><button onclick="document.getElementById(\'cbwMasaFile\').click()" style="' + PP_BTN + '"' + (_cbw.leyendo ? ' disabled' : '') + '>' + (_cbw.leyendo ? '⏳ Revisando…' : '⬆ Subir lo ya pagado') + '</button>') +
     '<button id="cbwLiqXls" onclick="cbwLiqExcel_()" style="' + PP_BTN_PRI + '">⬇ Excel para contabilidad</button></div>';
   h += cbwMasaHtml_(m2);
   if (!d.corte) h += '<div style="' + PP_CARD + ';color:var(--muted)">Desde agosto falta el reporte de cobros: súbelo en Configuración/Otros → Plazos y cobros.</div>';
@@ -2015,11 +2170,11 @@ function cbwLiq_(d) {
   const cab = ['Mes', 'Facturas', 'Alquiler', 'Producción', 'Comisión', 'Pagado', 'Por pagar', ''], num = f => esc(f.factura.replace(/^\d{3}-\d{3}-0*/, ''));
   const titulo = (a, b) => '<tr><td colspan="8" style="' + TD + ';white-space:normal;background:var(--surface2);font-size:12px"><b>' + a + '</b> <span style="color:var(--muted)">· ' + b + '</span></td></tr>';
   const fila = x => {
-    const ab = _cbw.liqMes === x.m, listo = Math.abs(x.debe) < 0.01;
+    const ab = _cbw.liqMes === x.m, listo = Math.abs(x.debe) < 0.01, ocup = _cbw.liqOcupado ? ' disabled title="Espera: se está guardando otro pago"' : '';
     return '<tr><td style="' + TD + '"><button onclick="_cbw.liqMes=' + (ab ? '\'\'' : '\'' + x.m + '\'') + ';cbwPintar_()" aria-expanded="' + ab + '" style="background:none;border:none;color:var(--text);font:inherit;font-weight:700;cursor:pointer;padding:0">' + (ab ? '▾ ' : '▸ ') + cbwMesTxt_(x.m) + '</button></td><td style="' + TD + MO + '">' + x.filas.length + '</td><td style="' + TD + MO + '">' + m2(x.alq) + '</td><td style="' + TD + MO + '">' + m2(x.prod) + '</td><td style="' + TD + MO + '">' + m2(x.com) + '</td><td style="' + TD + MO + '">' + (x.pag ? m2(x.pag) : '—') + '</td><td style="' + TD + MO + ';font-weight:700;color:' + (listo ? 'var(--muted)' : 'var(--accent)') + '">' + m2(x.debe) + '</td>' +
-      '<td style="' + TD + ';text-align:right">' + (listo ? ppPill_('Pagado' + (x.fechas.size === 1 ? ' el ' + ppFechaCorta_([...x.fechas][0]) : ''), 'green') + ' ' : (x.pag ? ppPill_(x.debe < 0 ? 'Pagado de más' : 'Pago parcial', 'yellow') + ' ' : '') + '<button onclick="cbwLiquidar_(\'' + x.m + '\',false)" style="' + PP_BTN + ';padding:4px 9px;font-size:11px">Marcar pagado</button> ') + (x.pag ? '<button onclick="cbwLiquidar_(\'' + x.m + '\',true)" style="' + PP_BTN + ';padding:4px 9px;font-size:11px">Quitar</button>' : '') + '</td></tr>' +
+      '<td style="' + TD + ';text-align:right">' + (listo ? ppPill_('Pagado' + (x.fechas.size === 1 ? ' el ' + ppFechaCorta_([...x.fechas][0]) : ''), 'green') + ' ' : (x.pag ? ppPill_(x.debe < 0 ? 'Pagado de más' : 'Pago parcial', 'yellow') + ' ' : '') + '<button onclick="cbwLiquidar_(\'' + x.m + '\',false)"' + ocup + ' style="' + PP_BTN + ';padding:4px 9px;font-size:11px">' + (_cbw.liqOcupado === x.m ? '⏳ Guardando…' : 'Marcar pagado') + '</button> ') + (x.pag ? '<button onclick="cbwLiquidar_(\'' + x.m + '\',true)"' + ocup + ' style="' + PP_BTN + ';padding:4px 9px;font-size:11px">Quitar</button>' : '') + '</td></tr>' +
       (ab ? '<tr><td colspan="8" style="padding:0 8px 12px 24px"><table style="width:100%;border-collapse:collapse">' + x.filas.slice().sort((a, b) => (a.pago || '') < (b.pago || '') ? -1 : 1).map(f => '<tr><td style="' + TD + ';font-size:11.5px">' + num(f) + '</td><td style="' + TD + ';white-space:normal">' + esc(f.cliente) + '</td><td style="' + TD + ';white-space:normal;color:var(--muted)">' + esc(f.marcas) + '</td>' + (x.previo ? '<td style="' + TD + ';font-size:11.5px">' + (f.neto < 0 ? 'Nota de crédito' : f.cobro === 'SI' ? 'El cliente ya pagó' : f.cobro ? 'El cliente aún debe' : 'Sin dato de cobro') + '</td>' : '<td style="' + TD + ';font-size:11.5px">Facturada en ' + cbwMesTxt_(f.mes) + '</td>') + '<td style="' + TD + ';font-size:11.5px">' +
-        (x.previo ? 'Neto ' + m2(f.neto) : (f.pago ? 'Pagó el ' + ppFechaCorta_(f.pago) : f.entre ? 'Pagó entre el ' + ppFechaCorta_(f.entre[0]) + ' y el ' + ppFechaCorta_(f.entre[1]) : 'Falta la fecha') + ' · límite ' + ppFechaCorta_(f.limite)) + '</td><td style="' + TD + '">' + cbwTipo_(f) + '</td><td style="' + TD + MO + '">' + m2(cbwCom_(f)) + '</td></tr>').join('') + '</table></td></tr>' : '');
+        (x.previo ? 'Neto ' + m2(f.neto) : (f.pago ? 'Pagó el ' + ppFechaCorta_(f.pago) : f.entre ? 'Pagó entre el ' + ppFechaCorta_(f.entre[0]) + ' y el ' + ppFechaCorta_(f.entre[1]) : 'Falta la fecha') + ' · límite ' + ppFechaCorta_(f.limite)) + '</td><td style="' + TD + '">' + cbwTipo_(f) + '</td><td style="' + TD + MO + '">' + m2(cbwCom_(f)) + '</td><td style="' + TD + ';text-align:right">' + cbwFacPagoHTML_(x, f, ocup) + '</td></tr>').join('') + '</table></td></tr>' : '');
   };
   h += '<div style="' + PP_CARD + ';padding:4px 6px;overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr>' + cab.map((c, i) => '<th style="' + PP_TH + (i > 0 && i < 7 ? ';text-align:right' : '') + '">' + c + '</th>').join('') + '</tr></thead><tbody>' +
     (previos.length ? titulo('Enero a julio', 'por mes facturado, sin regla de cobro') + previos.map(fila).join('') : '') +
@@ -2098,18 +2253,38 @@ async function cbwMasaGuardar_() {
   try { const r = await cfgPost_({ action: 'cbLiquidarMasa', pin, ejecutiva: m.ej, filas: m.filas, confirmar: true, total: m.r.total }); _cbw.masa = null; showToast('✅ Guardado: ' + r.facturas + ' facturas', 'success'); await cbwCargar_(true); }
   catch (e) { showToast('❌ ' + e.message, 'error'); }
 }
-async function cbwLiquidar_(mes, quitar) {
+// (2026-12-22) Pago de comisión por factura (dentro del mes abierto) o por mes completo.
+// Mientras se guarda uno, todos los botones de pago quedan bloqueados (y el servidor además usa candado).
+function cbwFacFalta_(f) { return cbwR2_(cbwR2_(cbwCom_(f)) - (f.liq ? f.liq.com : 0)); }
+function cbwFacPagoHTML_(x, f, ocup) {
+  if (!/^\d{3}-/.test(f.factura)) return '';
+  const falta = cbwFacFalta_(f);
+  if (f.liq && Math.abs(falta) < 0.01) return ppPill_('Pagada' + (f.liq.fecha ? ' ' + ppFechaCorta_(f.liq.fecha) : ''), 'green');
+  return (f.liq ? ppPill_('Parcial', 'yellow') + ' ' : '') + '<button onclick="event.stopPropagation();cbwLiquidar_(\'' + x.m + '\',false,\'' + esc(f.factura) + '\')"' + ocup + ' style="' + PP_BTN + ';padding:3px 8px;font-size:10.5px">' + (_cbw.liqOcupado === f.factura ? '⏳ Guardando…' : 'Marcar pagada') + '</button>';
+}
+async function cbwLiquidar_(mes, quitar, factura) {
+  if (_cbw.liqOcupado) { showToast('⏳ Espera: se está guardando otro pago', 'info'); return; }
   const { ej, lista } = cbwLiqDatos_(_cbw.data), x = lista.find(l => l.m === mes); if (!x) return;
-  let fecha = '';
-  if (!quitar) {
-    const v = prompt('¿Qué día se le pagó a ' + ej + '? (dd/mm/aaaa)\n\n' + cbwMesTxt_(mes) + ': $' + x.debe.toFixed(2));
-    if (v == null) return;
-    if (!/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(v.trim())) { showToast('❌ Escribe la fecha así: 05/01/2027', 'error'); return; }
-    fecha = v.trim();
-  }
-  const pin = await cfgPedirPin_(quitar ? 'Quitar la marca de pagado' : 'Marcar pagado $' + x.debe.toFixed(2)); if (!pin) return;
-  try { await cfgPost_({ action: 'cbLiquidar', pin, ejecutiva: ej, mes, fecha, total: x.debe, quitar: !!quitar }); showToast('✅ Guardado', 'success'); await cbwCargar_(true); }
-  catch (e) { showToast('❌ ' + e.message, 'error'); }
+  const f = factura ? x.filas.find(y => y.factura === factura) : null; if (factura && !f) return;
+  const monto = f ? cbwFacFalta_(f) : x.debe, que = f ? 'Factura ' + f.factura.replace(/^\d{3}-\d{3}-0*/, '') + ' (' + f.cliente + ')' : cbwMesTxt_(mes);
+  _cbw.liqOcupado = factura || mes; cbwPintar_();
+  try {
+    let fecha = '';
+    if (!quitar) {
+      const v = prompt('¿Qué día se le pagó a ' + ej + '? (dd/mm/aaaa)\n\n' + que + ': $' + monto.toFixed(2));
+      if (v == null) return;
+      if (!/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(v.trim())) { showToast('❌ Escribe la fecha así: 05/01/2027', 'error'); return; }
+      fecha = v.trim();
+    }
+    let pin = '';
+    if (nxEsConta_()) { if (quitar && !confirm('¿Quitar la marca de pagado de ' + que + '?')) return; }
+    else { pin = await cfgPedirPin_(quitar ? 'Quitar la marca de pagado' : 'Marcar pagado $' + monto.toFixed(2)); if (!pin) return; }
+    const r = await cfgPost_({ action: 'cbLiquidar', pin, ejecutiva: ej, mes, fecha, total: monto, quitar: !!quitar, facturas: f ? [f.factura] : [] });
+    showToast('✅ Guardado' + (r.total != null && !quitar ? ' · $' + Number(r.total).toFixed(2) : ''), 'success');
+    _cbw.liqOcupado = '';
+    await cbwCargar_(true);
+  } catch (e) { showToast('❌ ' + e.message, 'error'); }
+  finally { _cbw.liqOcupado = ''; cbwPintar_(); }
 }
 async function cbwLiqExcel_() {
   const d = _cbw.data, { ej, filas, lista } = cbwLiqDatos_(d), b = document.getElementById('cbwLiqXls'); if (b) { b.disabled = true; b.textContent = '⏳ Armando Excel…'; }
@@ -2296,6 +2471,7 @@ function nxAplicarCfgPublica_(c) {
     CG_CLAVES_CIUDAD_ORDENADAS.length = 0; Object.keys(CG_CIUDAD_POR_EJECUTIVA).sort((a, b) => b.length - a.length).forEach(k => CG_CLAVES_CIUDAD_ORDENADAS.push(k));
     NX_EJECUTIVAS_CFG = (c.ejecutivas || []).slice();
     if (c.walletVer && typeof c.walletVer === 'object') NX_WALLET_VER = Object.assign({}, c.walletVer);
+    NX_CONTA = Array.isArray(c.contabilidad) ? c.contabilidad.slice() : []; if (Array.isArray(c.contaVe) && c.contaVe.length) NX_CONTA_VE = c.contaVe.slice();
   } catch (e) { console.warn('nxAplicarCfgPublica_', e); }
 }
 function nxCfgPublicaCache_() { try { return JSON.parse(localStorage.getItem('zz_cfg_pub') || 'null'); } catch (e) { return null; } }
@@ -2329,7 +2505,8 @@ function cfgUsrHayCambios_() { return !!(_cfg && _cfg.usr && JSON.stringify(_cfg
 function cfgUsrSet_(i, campo, valor, repintar) {
   const u = _cfg.usr.draft[i]; if (!u) return;
   u[campo] = valor;
-  if (campo === 'soloLectura' && valor) { u.cotizador = false; u.apruebaA = []; u.actuaComo = []; }
+  if (campo === 'soloLectura' && valor) { u.cotizador = false; u.apruebaA = []; u.actuaComo = []; u.contabilidad = false; }
+  if (campo === 'contabilidad' && valor) Object.assign(u, { soloLectura: false, ejecutiva: false, cotizador: false, ia: false, caras: false, fotos: false, walletDesde: '', apruebaA: [], actuaComo: [] });
   if (repintar) cfgPintar_(); else cfgPintarBarra_();
 }
 function cfgUsrNuevo_() {
@@ -2357,7 +2534,7 @@ function cfgPintarUsuarios_() {
     '<button onclick="cfgUsrNuevo_()" style="padding:8px 14px;border-radius:8px;border:none;background:var(--accent);color:#000;font-weight:800;cursor:pointer;font-family:inherit">+ Nuevo usuario</button></div>' +
     '<datalist id="cfgCiudades"><option>Guayaquil</option><option>Quito</option><option>Manta</option><option>Cuenca</option></datalist>' +
     '<div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow-x:auto"><table style="width:100%;min-width:860px;border-collapse:collapse;font-size:12px">' +
-    '<thead><tr style="color:var(--muted);text-align:left">' + ['Activo', 'Usuario', 'Correo (Google)', 'Correo alterno', 'Ciudad', 'Ejecutiva comercial', 'Solo lectura'].map(t => '<th style="padding:9px 8px;font-weight:600;border-bottom:1px solid var(--border);white-space:nowrap">' + t + '</th>').join('') + '</tr></thead><tbody>';
+    '<thead><tr style="color:var(--muted);text-align:left">' + ['Activo', 'Usuario', 'Correo (Google)', 'Correo alterno', 'Ciudad', 'Ejecutiva comercial', 'Solo lectura', 'Contabilidad'].map(t => '<th style="padding:9px 8px;font-weight:600;border-bottom:1px solid var(--border);white-space:nowrap">' + t + '</th>').join('') + '</tr></thead><tbody>';
   L.forEach((u, i) => {
     const esJ = u.nombre === 'JORGE';
     const td = x => '<td style="padding:7px 8px;border-bottom:1px solid var(--border);vertical-align:middle">' + x + '</td>';
@@ -2371,6 +2548,7 @@ function cfgPintarUsuarios_() {
       td('<input value="' + esc(u.ciudad || '') + '" list="cfgCiudades" oninput="cfgUsrSet_(' + i + ',\'ciudad\',this.value)" style="' + CFG_INP + ';min-width:100px">') +
       td('<div style="text-align:center">' + cfgChk_(u.ejecutiva, 'cfgUsrSet_(' + i + ',\'ejecutiva\',this.checked)') + '</div>') +
       td('<div style="text-align:center">' + cfgChk_(u.soloLectura, 'cfgUsrSet_(' + i + ',\'soloLectura\',this.checked,true)', esJ) + '</div>') +
+      td('<div style="text-align:center" title="Solo ve Wallet, Cobranza y Liquidación de las ejecutivas con acuerdo de comisión (hoy Zulia) y puede marcar comisiones pagadas. Nada más de Nexus.">' + cfgChk_(!!u.contabilidad, 'cfgUsrSet_(' + i + ',\'contabilidad\',this.checked,true)', esJ) + '</div>') +
       '</tr>';
   });
   return h + '</tbody></table></div>';
@@ -2388,7 +2566,7 @@ function cfgPintarPermisos_() {
     if (!u.activo || !u.nombre) return;
     const esJ = u.nombre === 'JORGE', ro = !!u.soloLectura;
     const td = x => '<td style="padding:7px 8px;border-bottom:1px solid var(--border);vertical-align:middle">' + x + '</td>';
-    h += '<tr>' + td('<b style="color:var(--text)">' + esc(cfgTitulo_(u.nombre)) + '</b>' + (ro ? ' <span style="font-size:10.5px;color:var(--muted)">solo lectura</span>' : '')) +
+    h += '<tr>' + td('<b style="color:var(--text)">' + esc(cfgTitulo_(u.nombre)) + '</b>' + (ro ? ' <span style="font-size:10.5px;color:var(--muted)">solo lectura</span>' : '') + (u.contabilidad ? ' <span style="font-size:10.5px;color:var(--muted)">contabilidad</span>' : '')) +
       td('<div style="text-align:center">' + cfgChk_(esJ || u.cotizador, 'cfgUsrSet_(' + i + ',\'cotizador\',this.checked)', esJ || ro) + '</div>') +
       td('<div style="text-align:center">' + cfgChk_(esJ || u.ia, 'cfgUsrSet_(' + i + ',\'ia\',this.checked)', esJ) + '</div>') +
       td('<div style="text-align:center" title="Puede unir, separar y poner el sentido (flujo / contraflujo) de las caras">' + cfgChk_(esJ || (!ro && u.caras), 'cfgUsrSet_(' + i + ',\'caras\',this.checked)', esJ || ro) + '</div>') +
@@ -2591,7 +2769,7 @@ function cfgPintarBarra_() {
 let NX_WALLET_VER = { 'ZULIA': '2026-08' };
 function nxWalletDesde_(u) { return NX_WALLET_VER[String(u || '').toUpperCase()] || ''; }
 function aplicarPermisoWallet() {
-  const tieneAcceso = (_usuarioActual || '').toUpperCase() === 'JORGE' || !!nxWalletDesde_(_usuarioActual);
+  const tieneAcceso = (_usuarioActual || '').toUpperCase() === 'JORGE' || !!nxWalletDesde_(_usuarioActual) || nxEsConta_();
   const tab = document.getElementById('tabWallet');
   if (tab) tab.style.display = tieneAcceso ? '' : 'none';
   if (!tieneAcceso && state.tab === 'wallet') switchTab('inventario');
@@ -2628,9 +2806,12 @@ function checkLogin() {
   const saved = sessionStorage.getItem('zz_usuario');
   if (saved && USUARIOS_NOMBRES.includes(saved) && !sesionExpirada()) {
     _usuarioActual = saved;
-    setTimeout(() => decCargar_(true), 0);
+    const como = nxComo_();
+    if (como && USUARIOS_NOMBRES.includes(como)) _usuarioActual = como; else sessionStorage.removeItem('zz_como');
+    if (!nxEsConta_()) setTimeout(() => decCargar_(true), 0);
     document.getElementById('loginOverlay').classList.add('hidden');
-    document.getElementById('userBadgeName').textContent = saved.split(' ')[0];
+    document.getElementById('userBadgeName').textContent = (/ \d+$/.test(_usuarioActual) ? _usuarioActual : _usuarioActual.split(' ')[0]) + (nxComo_() ? ' 👁' : '');
+    nxBannerComo_();
     aplicarPermisoDashboard();
     aplicarPermisoCotizador();
     aplicarPermisoComercialGeneral();
@@ -2638,6 +2819,7 @@ function checkLogin() {
     aplicarPermisoInstalaciones();
     aplicarPermisoAsistente();
     nxCargarCfgPublica_();
+    nxAplicarModoConta_();
     return true;
   }
   if (saved) forzarLogoutPorExpiracion();
@@ -2679,10 +2861,12 @@ function completarLoginExitoso(user, data) {
   nxFbOlvidar_();
   if (data.fbToken) sessionStorage.setItem('zz_fb_pase', data.fbToken);
   if (data.readOnly) sessionStorage.setItem('zz_readonly', '1'); else sessionStorage.removeItem('zz_readonly');
+  sessionStorage.removeItem('zz_como');
+  if (data.conta) { sessionStorage.setItem('zz_conta', '1'); sessionStorage.setItem('zz_conta_ve', (data.contaVe || []).join(',')); } else { sessionStorage.removeItem('zz_conta'); sessionStorage.removeItem('zz_conta_ve'); }
   _usuarioActual = user;
-  setTimeout(() => decCargar_(true), 0);
+  if (!nxEsConta_()) setTimeout(() => decCargar_(true), 0);
   document.getElementById('loginOverlay').classList.add('hidden');
-  const displayName = user.split(' ')[0] + (isReadOnly() ? ' 👁️' : '');
+  const displayName = (/ \d+$/.test(user) ? user : user.split(' ')[0]) + (isReadOnly() ? ' 👁️' : '');
   document.getElementById('userBadgeName').textContent = displayName;
   aplicarPermisoDashboard();
   aplicarPermisoCotizador();
@@ -2690,6 +2874,7 @@ function completarLoginExitoso(user, data) {
   aplicarPermisoWallet();
   aplicarPermisoAsistente();
   nxCargarCfgPublica_();
+  if (nxAplicarModoConta_()) { setTimeout(() => registrarAccesoSilencioso(user, true, ''), 500); return; } // contabilidad: sin inventario
   // init() es lo único que de verdad estás esperando ver (tu inventario)
   // — antes se disparaba al mismo tiempo que el registro de acceso y la
   // precarga de precios del Cotizador, y las 3 llamadas competían por el
@@ -2792,7 +2977,7 @@ async function doLogin() {
 // Ahora lee directo el dato que ya manda el backend en el login
 // (zz_readonly), que es el mismo que de verdad hace cumplir el servidor.
 function isReadOnly() {
-  return !!sessionStorage.getItem('zz_readonly');
+  return !!sessionStorage.getItem('zz_readonly') || !!nxComo_();
 }
 
 function cerrarSesion() {
@@ -2800,7 +2985,8 @@ function cerrarSesion() {
   campanaCerrar_();
   swrLimpiar_();
   nxFbOlvidar_();
-  sessionStorage.removeItem('zz_usuario');
+  sessionStorage.removeItem('zz_usuario'); sessionStorage.removeItem('zz_como'); sessionStorage.removeItem('zz_conta'); sessionStorage.removeItem('zz_conta_ve');
+  document.body.classList.remove('nx-conta'); nxBannerComo_();
   _usuarioActual = null; _avisos = { pend: 0, cot: 0, nov: '' }; campanaPintar_();
   DEC_MAP = {}; _decCargado = false;
   document.getElementById('loginOverlay').classList.remove('hidden');
@@ -2868,6 +3054,7 @@ let state = {
 
 // ── INICIO ──────────────────────────────────────────────────
 async function init() {
+  if (nxAplicarModoConta_()) return; // contabilidad: no carga inventario
   poblarSelectoresMes();
   // A diferencia de getVNNOXData (externo, lento, sacado de aquí más
   // arriba en esta misma sesión), getContratosScrolling solo lee una
@@ -2959,7 +3146,7 @@ async function loadData(force = false) {
 // (esas pestañas manejan su propio repintado).
 let _invTs = null, _invRefrescando = false;
 async function refrescarInventarioSiCambio_() {
-  if (_invRefrescando || !_usuarioActual || document.hidden) return;
+  if (_invRefrescando || !_usuarioActual || document.hidden || nxEsConta_()) return;
   _invRefrescando = true;
   try {
     const r = await fetch(await fbUrl('/inventario/ts.json'), { cache: 'no-store' });
@@ -4792,7 +4979,7 @@ async function qzCargarWallet(modo) {
   if (rapido) qzPintarWallet();
   else if (board) board.innerHTML = '<div class="empty"><p>Cargando wallet...</p></div>';
   try {
-    const json = await fetchJsonGet(API_URL + '?action=qzGetWalletMes&mes=' + encodeURIComponent(qzWalletMes) + (qzEsAdmin() && qzWalletVerComo ? '&verComo=' + encodeURIComponent(qzWalletVerComo) : ''));
+    const json = await fetchJsonGet(API_URL + '?action=qzGetWalletMes&mes=' + encodeURIComponent(qzWalletMes) + ((qzEsAdmin() || nxEsConta_()) && qzWalletVerComo ? '&verComo=' + encodeURIComponent(qzWalletVerComo) : ''));
     if (!json.ok) throw new Error(json.error || 'Error al cargar');
     if (n !== _qzWalletN) return; // llegó tarde: ya se pidió otro mes
     const igual = rapido && JSON.stringify(json) === JSON.stringify(qzWalletData);
@@ -4914,7 +5101,7 @@ function qzwClaveFila_(f) { const N = v => String(v || '').trim().toUpperCase();
 async function qzwEstadoCargar_() {
   const clave = qzwEstClave_(), n = ++_qzwEst.n;
   try {
-    const r = await cfgPost_({ action: 'cbWallet', verComo: qzEsAdmin() ? qzWalletVerComo : '', completo: true, soloEstado: true });
+    const r = await cfgPost_({ action: 'cbWallet', verComo: qzEsAdmin() || nxEsConta_() ? qzWalletVerComo : '', completo: true, soloEstado: true });
     if (n !== _qzwEst.n) return;
     const mapa = {};
     (r.filas || []).forEach(f => (f.claves || []).forEach(k => { (mapa[k] = mapa[k] || []).push(f); }));
@@ -8514,7 +8701,7 @@ function decAvisoModal_() {
 function decPuede_() { return decActiva_() && DEC_USUARIOS_.indexOf(String(_usuarioActual || '').trim().toUpperCase()) >= 0; }
 function decDe_(v) { const d = DEC_MAP[v.codigo]; return d && d.decision ? d.decision : (v.se_va ? 'SE VA' : ''); }
 async function decCargar_(forzar) {
-  if (!decPuede_() || (_decCargado && !forzar)) return null;
+  if (!decPuede_() || (_decCargado && !forzar) || nxEsConta_()) return null;
   try {
     const r = await (await fetch(API_URL + '?action=decListar', { cache: 'no-store' })).json();
     if (!r || !r.ok) return null;
@@ -15268,6 +15455,7 @@ function campanaPintar_() {
   }
 }
 function campanaIniciar_() {
+  if (nxEsConta_()) return;
   _avisos = { pend: 0, cot: 0, nov: '' };
   campanaPintar_();
   avisosLeer_();
