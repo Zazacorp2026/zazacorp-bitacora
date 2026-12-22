@@ -1882,7 +1882,7 @@ function cbwHace_(ts) {
 function cbwDias_(n) { return n + (n === 1 ? ' día' : ' días'); }
 // comisiona = false → mismas fechas, sin hablar de comisión
 function cbwEstado_(f, d) {
-  const com = f.com != null, a = f.dias;
+  const com = cbwCom_(f) != null, a = f.dias;
   switch (f.cod) {
     case 'COBRADA': return ['Cobrada a tiempo', 'green'];
     case 'COBRADA_GRACIA': return ['Cobrada con ' + cbwDias_(a) + ' de atraso' + (com ? ' · dentro de la gracia' : ''), 'green'];
@@ -1921,7 +1921,7 @@ function cbwPintar_() {
   if (d.oculto) { board.innerHTML = '<div class="empty"><p>La cobranza todavía no está disponible.</p></div>'; return; }
   if (_cbw.on === 'liq' && (qzEsAdmin() || nxEsConta_())) { board.innerHTML = cbwLiq_(d); return; }
   const jefe = !qzWalletModoEjecutiva_() || nxEsConta_(), admin = qzEsAdmin() && !qzWalletVerComo;
-  const conCobro = d.filas.filter(f => f.neto > 0 || f.com != null); // sin notas de crédito que solo cuentan para la liquidación
+  const conCobro = d.filas.filter(f => f.neto > 0 || cbwCom_(f) != null); // sin notas de crédito que solo cuentan para la liquidación
   const meses = [...new Set(conCobro.map(f => f.mes))].sort(), ejs = [...new Set(conCobro.map(f => f.ej))].sort();
   // (2026-12-22) Filtro por AÑO y por MES (antes era una sola lista de meses). Años desde 2026, en orden.
   const anios = [...new Set(meses.map(m => m.slice(0, 4)))].filter(a => a >= '2026').sort();
@@ -1941,11 +1941,11 @@ function cbwPintar_() {
     '<span style="margin-left:auto;font-size:11.5px;color:var(--muted)">' + (d.corte ? 'Cobros hasta el ' + ppFechaCorta_(d.corte) : '⚠️ Falta subir el reporte de cobros') + (d.corteAb ? ' · partidas abiertas al ' + ppFechaCorta_(d.corteAb) : '') + ' · ' + cbwDias_(d.gracia) + ' de gracia' + (admin && !d.visible ? ' · oculto para las ejecutivas' : '') + '</span></div>';
   if (!d.corte) h += '<div style="background:rgba(245,158,11,.1);border:1px solid var(--accent);border-radius:12px;padding:14px 16px;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:12px;align-items:center"><div style="flex:1;min-width:240px"><b>Falta subir el reporte de cobros de SAP</b><div style="font-size:12px;color:var(--muted);margin-top:3px">De ahí salen los plazos, los pagos y los saldos. No tienes que escribir los plazos uno por uno.</div></div>' +
     (admin ? '<button onclick="cbIrSubir_()" style="' + PP_BTN_PRI + '">Ir a subirlo</button>' : '') + '</div>';
-  const conCom = base.filter(f => f.com != null), m2 = n => '$' + (Math.round((n || 0) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const conCom = base.filter(f => cbwCom_(f) != null), m2 = n => '$' + (Math.round((n || 0) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   if (conCom.length) {
-    const s = e => conCom.filter(f => f.est === e), t = e => s(e).reduce((a, f) => a + f.com, 0);
+    const s = e => conCom.filter(f => f.est === e), t = e => s(e).reduce((a, f) => a + cbwCom_(f), 0);
     const c = (l, e, col, sub) => ppKpi_(l, m2(t(e)), s(e).length + ' facturas · ' + sub, col);
-    const tot = conCom.reduce((a, f) => a + f.com, 0), prod = conCom.reduce((a, f) => a + (f.comProd || 0), 0);
+    const tot = conCom.reduce((a, f) => a + cbwCom_(f), 0), prod = conCom.reduce((a, f) => a + ((f.previa != null ? f.previaProd : f.comProd) || 0), 0);
     const totalW = ppKpi_('Total del Wallet', m2(tot), prod ? 'alquiler ' + m2(tot - prod) + ' · producción ' + m2(prod) : 'suma de los otros cuadros', 'var(--accent)');
     h += (jefe ? '<div style="font-size:11.5px;color:var(--muted);margin-bottom:6px">Comisión de ' + esc([...new Set(conCom.map(f => f.ej))].join(', ')) + '</div>' : '') +
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px">' + totalW + c('Ganada', 'GANADA', '#10b981', 'cobradas dentro del límite') + c('Por ganar', 'POR_GANAR', '#60a5fa', 'todavía a tiempo') + c('Perdida', 'PERDIDA', '#ef4444', 'fuera de plazo') + c('Por confirmar', 'CONFIRMAR', '', 'falta un dato') + '</div>';
@@ -1971,7 +1971,7 @@ function cbwPintar_() {
         '<td style="' + PP_TD + ';white-space:normal;min-width:150px"><b>' + esc(f.cliente) + '</b></td><td style="' + PP_TD + ';white-space:normal;min-width:110px;font-size:11.5px;color:var(--muted)">' + esc(f.marcas) + '</td><td style="' + PP_TD + mono + ';text-align:right">' + m2(f.neto) + '</td>' +
         '<td style="' + PP_TD + '">' + (f.cobro === 'SI' ? ppPill_('Sí', 'green') : f.cobro === 'PARCIAL' ? ppPill_('Parcial', 'yellow') : f.cobro === 'NO' ? ppPill_('No', 'red') : ppPill_('Sin dato', 'gray')) + '</td>' +
         '<td style="' + PP_TD + mono + ';text-align:right">' + (f.saldo == null || !f.cobro ? '<span title="No aparece en los reportes de SAP" style="color:var(--muted)">—</span>' : m2(f.manual ? 0 : f.saldo)) + '</td>' +
-        (conCom.length ? '<td style="' + PP_TD + mono + ';text-align:right">' + (f.com == null ? '—' : m2(f.com)) + '</td>' : '') +
+        (conCom.length ? '<td style="' + PP_TD + mono + ';text-align:right">' + (cbwCom_(f) == null ? '—' : m2(cbwCom_(f))) + '</td>' : '') +
         '<td style="' + PP_TD + ';font-size:11.5px">' + (f.vence ? ppFechaCorta_(f.vence) : '—') + '</td><td style="' + PP_TD + '">' + ppPill_(e[0], e[1]) + (f.manual ? ' <span title="' + esc(f.manual) + '" style="font-size:11px;color:var(--muted)">✍ a mano</span>' : '') + '</td><td style="' + PP_TD + '">' + cbwTipo_(f) + '</td>' +
         (admin ? '<td style="' + PP_TD + '">' + (marcable ? '<button onclick="event.stopPropagation();cbwMarcar_(\'' + esc(f.factura) + '\',' + (f.manual ? 'true' : 'false') + ')" style="' + PP_BTN + ';padding:4px 9px;font-size:11px">' + (f.manual ? 'Quitar marca' : 'Marcar cobrada') + '</button>' : '') + '</td>' : '') + '</tr>' +
         (abierta ? '<tr><td colspan="' + cols.length + '" style="padding:0 0 10px">' + cbwDetalleHTML_(f, d) + '</td></tr>' : '');
@@ -2091,7 +2091,7 @@ async function cbwExcelDetalle_() {
     if (b) b.textContent = '⏳ Armando Excel…';
     await ledCargarExcelJS_();
     const wb = new ExcelJS.Workbook(), M = '"$"#,##0.00;-"$"#,##0.00', P = '0.00%', D = 'dd/mm/yyyy', F = s => s ? new Date(String(s).slice(0, 10) + 'T00:00:00Z') : null, R2 = cbwR2_;
-    const RES = f => f.previa != null ? 'Se paga (ene-jul)' : ({ GANADA: 'Se paga', POR_GANAR: 'Por ganar', PERDIDA: 'Fuera de plazo', CONFIRMAR: 'Por confirmar' })[f.est] || (f.com == null ? 'Sin calcular' : '');
+    const RES = f => ({ GANADA: 'Se paga', POR_GANAR: 'Por ganar', PERDIDA: 'Fuera de plazo', CONFIRMAR: 'Por confirmar' })[f.est] || (cbwCom_(f) == null ? 'Sin calcular' : '');
     const mesPago = f => { const m = cbwMesPago_(f); return m ? cbwMesTxt_(m) : ''; };
     const ordenM = f => cbwMesPago_(f) || '9999';
     const filas = lista.slice().sort((a, b2) => ordenM(a) < ordenM(b2) ? -1 : ordenM(a) > ordenM(b2) ? 1 : (a.pago || a.vence || '') < (b2.pago || b2.vence || '') ? -1 : 1);
@@ -2135,7 +2135,7 @@ async function cbwExcelDetalle_() {
     // ── Resumen por mes a pagar (fórmulas sobre el detalle; solo cuentan las filas TOTAL FACTURA) ──
     S.columns = [{ width: 38 }, { width: 10 }, { width: 15, style: { numFmt: M } }, { width: 15, style: { numFmt: M } }, { width: 15, style: { numFmt: M } }];
     S.getCell('A1').value = 'Cuánto se le paga a ' + ejs + ' por mes'; S.getCell('A1').font = { bold: true, size: 14 };
-    S.getCell('A2').value = 'Desde agosto: mes en que el cliente pagó, si pagó dentro de su plazo + gracia. Enero a julio: mes facturado. Solo incluye las facturas del filtro que tenías en Nexus.'; S.getCell('A2').font = { size: 10, color: { argb: 'FF6B7280' } };
+    S.getCell('A2').value = 'Mes en que el cliente pagó, solo si pagó dentro de su plazo + gracia (enero a julio al 4%). Solo incluye las facturas del filtro que tenías en Nexus.'; S.getCell('A2').font = { size: 10, color: { argb: 'FF6B7280' } };
     const det1 = "'Detalle por factura'!", cr = (c) => det1 + '$' + c + '$5:$' + c + '$' + Math.max(5, n);
     const cabS = S.getRow(4); cabS.values = ['Mes a pagar', 'Facturas', 'Comisión', 'Ya pagado', 'Por pagar']; cabS.font = { bold: true, color: { argb: 'FFFFFFFF' } };
     [1, 2, 3, 4, 5].forEach(i => { cabS.getCell(i).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1A2B4A' } }; });
@@ -2151,7 +2151,7 @@ async function cbwExcelDetalle_() {
     S.getRow(t).values = ['Total a pagar', sumC('B', filas.filter(f => mesPago(f)).length), sumC('C', tot(f => cbwCom_(f) || 0)), sumC('D', tot(f => f.liq ? f.liq.com : 0)), sumC('E', tot(f => (cbwCom_(f) || 0) - (f.liq ? f.liq.com : 0)))]; S.getRow(t).font = { bold: true };
     k += 2; S.getCell('A' + k).value = 'Todavía no se paga'; S.getCell('A' + k).font = { bold: true };
     ['Por ganar', 'Por confirmar', 'Fuera de plazo'].forEach(res => {
-      const i = ++k, fs = filas.filter(f => RES(f) === res), c = R2(fs.reduce((a, f) => a + (f.com || 0), 0));
+      const i = ++k, fs = filas.filter(f => RES(f) === res), c = R2(fs.reduce((a, f) => a + (cbwCom_(f) || 0), 0));
       S.getRow(i).values = [res + (res === 'Fuera de plazo' ? ' (no se paga)' : ''), { formula: 'COUNTIFS(' + cr('U') + ',"' + res + '",' + cr('D') + ',"TOTAL FACTURA")', result: fs.length }, { formula: 'SUMIFS(' + cr('N') + ',' + cr('U') + ',"' + res + '",' + cr('D') + ',"TOTAL FACTURA")', result: c }];
     });
     const nom = 'Cobranza_detallada_' + ejs.replace(/[^A-Z0-9]+/gi, '-') + '_' + (_cbw.mes || _cbw.anio || 'todo') + '.xlsx';
@@ -2162,9 +2162,9 @@ async function cbwExcelDetalle_() {
 }
 // ── (2026-12-21) Wallet → Liquidación: cuánto se le paga a la ejecutiva cada mes ──
 // La comisión se paga en el mes en que el cliente pagó la factura, si pagó dentro de plazo + gracia.
-// Antes del acuerdo (enero a julio) se paga por mes facturado, sin regla de cobro.
+// (2026-12-22) La regla de cobro aplica a todo 2026 y 2027 (enero a julio sigue al 4%): se paga en el mes en que pagó el cliente, si pagó dentro de plazo + gracia.
 function cbwCom_(f) { return f.previa != null ? f.previa : f.com; }
-function cbwMesPago_(f) { return f.previa != null ? f.mes : f.est !== 'GANADA' || f.com == null ? '' : f.pago ? f.pago.slice(0, 7) : f.entre && f.entre[0].slice(0, 7) === f.entre[1].slice(0, 7) ? f.entre[0].slice(0, 7) : 'SIN_FECHA'; }
+function cbwMesPago_(f) { return f.est !== 'GANADA' || cbwCom_(f) == null ? '' : f.pago ? f.pago.slice(0, 7) : f.entre && f.entre[0].slice(0, 7) === f.entre[1].slice(0, 7) ? f.entre[0].slice(0, 7) : 'SIN_FECHA'; }
 function cbwR2_(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
 function cbwMesTxt_(m) { return m === 'SIN_FECHA' ? 'Pagadas a tiempo, sin fecha exacta' : PP_MESES[+m.slice(5) - 1] + ' ' + m.slice(0, 4); }
 function cbwLiqDatos_(d) {
@@ -2172,7 +2172,7 @@ function cbwLiqDatos_(d) {
   const filas = d.filas.filter(f => hay(f) && f.ej === ej), meses = {}, antes = [];
   filas.forEach(f => {
     const m = cbwMesPago_(f); if (!m) { if (f.liq) antes.push(f); return; }
-    const x = meses[m] = meses[m] || { m, previo: f.previa != null, filas: [], prod: 0, com: 0, pag: 0, fechas: new Set() };
+    const x = meses[m] = meses[m] || { m, previo: false, filas: [], prod: 0, com: 0, pag: 0, fechas: new Set() };
     x.filas.push(f); x.com += cbwR2_(cbwCom_(f)); x.prod += (f.previa != null ? f.previaProd : f.comProd) || 0; if (f.liq) { x.pag += f.liq.com; f.liq.fechas.forEach(y => x.fechas.add(y)); }
   });
   const lista = Object.values(meses).sort((a, b) => a.m < b.m ? -1 : 1);
@@ -2182,15 +2182,15 @@ function cbwLiqDatos_(d) {
 function cbwLiq_(d) {
   const { ejs, ej, filas, lista, antes, pagAntes } = cbwLiqDatos_(d), m2 = n => (n < -0.004 ? '-$' : '$') + cbwR2_(Math.abs(n || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   if (!ej) return '<div class="empty"><p>Todavía no hay comisiones calculadas para liquidar.</p></div>';
-  const s = e => filas.filter(f => f.previa == null && f.est === e), t = e => s(e).reduce((a, f) => a + f.com, 0), sum = (k, l) => (l || lista).reduce((a, x) => a + x[k], 0), n = e => s(e).length + ' facturas · ';
+  const s = e => filas.filter(f => f.est === e), t = e => s(e).reduce((a, f) => a + (cbwCom_(f) || 0), 0), sum = (k, l) => (l || lista).reduce((a, x) => a + x[k], 0), n = e => s(e).length + ' facturas · ';
   const TD = PP_TD, MO = ';text-align:right;font-family:\'DM Mono\',monospace', nom = ej.charAt(0) + ej.slice(1).toLowerCase(), previos = lista.filter(x => x.previo), nuevos = lista.filter(x => !x.previo);
   let h = '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px"><div style="flex:1;min-width:240px"><div style="font-size:15px;font-weight:800">Liquidación de ' + esc(nom) + '</div><div style="font-size:12px;color:var(--muted)">Cuánto se le debe por mes y qué ya se le pagó.</div></div>' +
     (ejs.length > 1 ? '<select aria-label="Ejecutiva" onchange="_cbw.ej=this.value;_cbw.masa=null;cbwPintar_()" style="' + PP_INP + '">' + ejs.map(e => '<option' + (e === ej ? ' selected' : '') + '>' + esc(e) + '</option>').join('') + '</select>' : '') +
     (!qzEsAdmin() ? '' : '<input type="file" id="cbwMasaFile" accept=".xlsx,.xls,.csv" style="display:none" onchange="cbwMasaLeer_(event)"><button onclick="document.getElementById(\'cbwMasaFile\').click()" style="' + PP_BTN + '"' + (_cbw.leyendo ? ' disabled' : '') + '>' + (_cbw.leyendo ? '⏳ Revisando…' : '⬆ Subir lo ya pagado') + '</button>') +
     '<button id="cbwLiqXls" onclick="cbwLiqExcel_()" style="' + PP_BTN_PRI + '">⬇ Excel para contabilidad</button></div>';
   h += cbwMasaHtml_(m2);
-  if (!d.corte) h += '<div style="' + PP_CARD + ';color:var(--muted)">Desde agosto falta el reporte de cobros: súbelo en Configuración/Otros → Plazos y cobros.</div>';
-  h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px">' + (previos.length ? ppKpi_('Enero a julio', m2(sum('debe', previos)), 'sin marcar como pagado', 'var(--accent)') : '') + ppKpi_('Por pagar desde agosto', m2(sum('debe', nuevos)), 'clientes que pagaron a tiempo', 'var(--accent)') + ppKpi_('Ya pagado a ' + esc(nom), m2(sum('pag') + pagAntes), 'registrado en Nexus', '#10b981') +
+  if (!d.corte) h += '<div style="' + PP_CARD + ';color:var(--muted)">Falta el reporte de cobros: súbelo en Configuración/Otros → Plazos y cobros.</div>';
+  h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px">' + (previos.length ? ppKpi_('Enero a julio', m2(sum('debe', previos)), 'sin marcar como pagado', 'var(--accent)') : '') + ppKpi_('Por pagar', m2(sum('debe', nuevos)), 'clientes que pagaron a tiempo', 'var(--accent)') + ppKpi_('Ya pagado a ' + esc(nom), m2(sum('pag') + pagAntes), 'registrado en Nexus', '#10b981') +
     (lista.some(x => x.pag > 0 && x.debe > 0.004) ? ppKpi_('Falta de abonos', m2(lista.filter(x => x.pag > 0 && x.debe > 0).reduce((a, x) => a + x.debe, 0)), (k => k + (k === 1 ? ' mes' : ' meses') + ' con pago parcial')(lista.filter(x => x.pag > 0 && x.debe > 0.004).length), '#fbbf24') : '') +
     ppKpi_('Por ganar', m2(t('POR_GANAR')), n('POR_GANAR') + 'aún a tiempo', '#60a5fa') + ppKpi_('Por confirmar', m2(t('CONFIRMAR')), n('CONFIRMAR') + 'falta un dato', '') + ppKpi_('No se paga', m2(t('PERDIDA')), n('PERDIDA') + 'fuera de plazo', '#ef4444') + '</div>';
   const cab = ['Mes', 'Facturas', 'Alquiler', 'Producción', 'Comisión', 'Pagado', 'Por pagar', ''], num = f => esc(f.factura.replace(/^\d{3}-\d{3}-0*/, ''));
@@ -2204,7 +2204,7 @@ function cbwLiq_(d) {
   };
   h += '<div style="' + PP_CARD + ';padding:4px 6px;overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr>' + cab.map((c, i) => '<th style="' + PP_TH + (i > 0 && i < 7 ? ';text-align:right' : '') + '">' + c + '</th>').join('') + '</tr></thead><tbody>' +
     (previos.length ? titulo('Enero a julio', 'por mes facturado, sin regla de cobro') + previos.map(fila).join('') : '') +
-    titulo('Desde agosto', 'por mes en que pagó el cliente, si pagó dentro de su plazo + ' + cbwDias_(d.gracia) + ' de gracia') +
+    titulo('Por mes en que pagó el cliente', 'solo si pagó dentro de su plazo + ' + cbwDias_(d.gracia) + ' de gracia · enero a julio al 4%') +
     (nuevos.map(fila).join('') || '<tr><td colspan="8" style="' + TD + ';text-align:center;color:var(--muted)">Todavía no hay facturas pagadas a tiempo</td></tr>') +
     (antes.length ? '<tr><td style="' + TD + ';white-space:normal">Pagadas a ' + esc(nom) + ' antes de que correspondiera<div style="font-size:11px;color:var(--muted)">' + antes.map(num).slice(0, 12).join(', ') + (antes.length > 12 ? '…' : '') + '</div></td><td style="' + TD + MO + '">' + antes.length + '</td><td colspan="3" style="' + TD + '"></td><td style="' + TD + MO + '">' + m2(pagAntes) + '</td><td colspan="2" style="' + TD + '"></td></tr>' : '') +
     '<tr>' + ['Total', lista.reduce((a, x) => a + x.filas.length, 0) + antes.length, m2(sum('alq')), m2(sum('prod')), m2(sum('com')), m2(sum('pag') + pagAntes), m2(sum('debe')), ''].map((v, i) => '<td style="' + TD + (i ? MO : '') + ';font-weight:800">' + v + '</td>').join('') + '</tr></tbody></table></div>';
@@ -2421,15 +2421,15 @@ async function cbwLiqExcel_() {
     };
     const D = 'dd/mm/yyyy', tipo = f => Object.keys(f.tipos || {}).map(k => k + ' ' + f.tipos[k].map(p => cbwR2_(p * 100) + '%').join(' / ')).join(', '), NAR = 'FFC2410C';
     const cor = 'Cobros al ' + ppFechaCorta_(d.corte) + (d.corteAb ? ' · partidas abiertas al ' + ppFechaCorta_(d.corteAb) : '') + ' · ' + d.gracia + ' días de gracia sobre el plazo de cada cliente';
-    const a = hoja('Pagar por mes', 'Comisiones por pagar · ' + ej, 'Enero a julio: por mes facturado. Desde agosto: por mes en que pagó el cliente. ' + cor + '. Al pagar, llenar las columnas naranjas aquí o en "Detalle por factura" (no en las dos) y devolver el archivo.', [['Mes', 36], ['Facturas', 10], ['Alquiler', 14, M], ['Producción', 14, M], ['Comisión', 14, M], ['Ya registrado', 14, M], ['Por pagar', 14, M], ['Valor pagado', 14, M, NAR], ['Fecha de pago', 14, D, NAR]]);
+    const a = hoja('Pagar por mes', 'Comisiones por pagar · ' + ej, 'Por mes en que pagó el cliente, solo si pagó dentro de su plazo + gracia (enero a julio al 4%). ' + cor + '. Al pagar, llenar las columnas naranjas aquí o en "Detalle por factura" (no en las dos) y devolver el archivo.', [['Mes', 36], ['Facturas', 10], ['Alquiler', 14, M], ['Producción', 14, M], ['Comisión', 14, M], ['Ya registrado', 14, M], ['Por pagar', 14, M], ['Valor pagado', 14, M, NAR], ['Fecha de pago', 14, D, NAR]]);
     lista.forEach(x => a.addRow([cbwMesTxt_(x.m), x.filas.length, x.alq, x.prod, x.com, x.pag, x.debe]));
     const u = 4 + lista.length, tr = a.addRow(['Total']); ['B', 'C', 'D', 'E', 'F', 'G'].forEach((l, i) => { const k = ['', 'alq', 'prod', 'com', 'pag', 'debe'][i]; a.getCell(l + (u + 1)).value = lista.length ? { formula: 'SUM(' + l + '5:' + l + u + ')', result: cbwR2_(lista.reduce((s, x) => s + (k ? x[k] : x.filas.length), 0)) } : 0; }); tr.font = { bold: true };
-    const g = hoja('Detalle por factura', 'Facturas que se pagan', 'Enero a julio: todo lo facturado. Desde agosto: lo que el cliente pagó dentro del límite.', [['Mes a pagar', 34], ['Factura', 20], ['Cliente', 34], ['Marca', 26], ['Mes facturado', 14], ['Neto', 14, M], ['Tipo y %', 22], ['Vence', 12, D], ['Límite con gracia', 13, D], ['Pagó el', 24, D], ['Comisión', 13, M], ['Ya registrado', 14, M], ['Valor pagado', 14, M, NAR], ['Fecha de pago', 14, D, NAR]]);
+    const g = hoja('Detalle por factura', 'Facturas que se pagan', 'Lo que el cliente pagó dentro del límite (plazo + gracia).', [['Mes a pagar', 34], ['Factura', 20], ['Cliente', 34], ['Marca', 26], ['Mes facturado', 14], ['Neto', 14, M], ['Tipo y %', 22], ['Vence', 12, D], ['Límite con gracia', 13, D], ['Pagó el', 24, D], ['Comisión', 13, M], ['Ya registrado', 14, M], ['Valor pagado', 14, M, NAR], ['Fecha de pago', 14, D, NAR]]);
     lista.forEach(x => x.filas.forEach(f => g.addRow([cbwMesTxt_(x.m), f.factura, f.cliente, f.marcas, cbwMesTxt_(f.mes), f.neto, tipo(f), F(f.vence), x.previo ? null : F(f.limite), F(f.pago) || (x.previo ? (f.cobro === 'SI' ? 'pagada' : f.cobro ? 'el cliente aún debe' : '') : f.entre ? 'del ' + ppFechaCorta_(f.entre[0]) + ' al ' + ppFechaCorta_(f.entre[1]) : 'falta la fecha'), cbwR2_(cbwCom_(f)), f.liq ? f.liq.com : null]))); 
     const c = hoja('Contabilidad completa', 'Falta un dato para saber si se paga', 'Llenar las columnas naranjas.', [['Factura', 20], ['Cliente', 34], ['Marca', 26], ['Mes facturado', 14], ['Neto', 14, M], ['Comisión en juego', 14, M], ['Qué falta', 52], ['Fecha real de cobro', 16, D, NAR], ['Plazo acordado (días)', 14, '', NAR], ['Observación', 30, '', NAR]]);
-    filas.filter(f => f.previa == null && (f.est === 'CONFIRMAR' || cbwMesPago_(f) === 'SIN_FECHA')).forEach(f => c.addRow([f.factura, f.cliente, f.marcas, cbwMesTxt_(f.mes), f.neto, cbwR2_(f.com), cbwEstado_(f, d)[0]]));
+    filas.filter(f => f.est === 'CONFIRMAR' || cbwMesPago_(f) === 'SIN_FECHA').forEach(f => c.addRow([f.factura, f.cliente, f.marcas, cbwMesTxt_(f.mes), f.neto, cbwR2_(cbwCom_(f)), cbwEstado_(f, d)[0]]));
     const p = hoja('Aún no se paga', 'Pendientes y fuera de plazo', 'Por ganar: el cliente todavía está a tiempo. Fuera de plazo: ya no comisiona.', [['Resultado', 16], ['Factura', 20], ['Cliente', 34], ['Marca', 26], ['Mes facturado', 14], ['Neto', 14, M], ['Comisión', 13, M], ['Límite con gracia', 13, D], ['Estado', 52]]);
-    filas.filter(f => f.previa == null && (f.est === 'POR_GANAR' || f.est === 'PERDIDA')).sort((x, y) => x.est < y.est ? 1 : x.est > y.est ? -1 : x.limite < y.limite ? -1 : 1).forEach(f => p.addRow([f.est === 'PERDIDA' ? 'Fuera de plazo' : 'Por ganar', f.factura, f.cliente, f.marcas, cbwMesTxt_(f.mes), f.neto, cbwR2_(f.com), F(f.limite), cbwEstado_(f, d)[0]]));
+    filas.filter(f => f.est === 'POR_GANAR' || f.est === 'PERDIDA').sort((x, y) => x.est < y.est ? 1 : x.est > y.est ? -1 : x.limite < y.limite ? -1 : 1).forEach(f => p.addRow([f.est === 'PERDIDA' ? 'Fuera de plazo' : 'Por ganar', f.factura, f.cliente, f.marcas, cbwMesTxt_(f.mes), f.neto, cbwR2_(cbwCom_(f)), F(f.limite), cbwEstado_(f, d)[0]]));
     [g, c, p].forEach(ws => { ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: Math.max(4, ws.rowCount), column: ws.columnCount } }; });
     descargarBlob_(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'Liquidacion_' + ej + '_' + d.hoy + '.xlsx');
     showToast('✅ Excel listo', 'success');
@@ -5236,9 +5236,8 @@ async function qzwEstadoCargar_() {
 }
 // r: 0 fuera de plazo · 1 por confirmar · 2 por cobrar · 3 cobrada/por pagarte · 4 pagada (para ordenar: sale el más atrasado)
 function qzwEstFactura_(f) {
-  const com = f.com != null || f.previa != null;
+  const com = cbwCom_(f) != null;
   if (f.liq) return { r: 4, k: 'pagada', t: 'Pagada ' + ppFechaCorta_(f.liq.fecha), c: '#22d3ee', i: '💵' };
-  if (f.previa != null) return { r: 3, k: 'por pagarte', t: 'Por pagarte', c: '#10b981', i: '✅' };
   if (f.est === 'GANADA') return { r: 3, k: com ? 'por pagarte' : 'cobrada', t: com ? 'Cobrada · por pagarte' : 'Cobrada', c: '#10b981', i: '✅' };
   if (f.est === 'POR_GANAR') return { r: 2, k: 'por cobrar', t: f.cod === 'EN_GRACIA' ? (com ? 'Vencida · comisiona hasta ' + ppFechaCorta_(f.limite) : 'Vencida el ' + ppFechaCorta_(f.vence)) : 'Por cobrar · vence ' + ppFechaCorta_(f.vence), c: '#f59e0b', i: '⏳' };
   if (f.est === 'PERDIDA') return com ? { r: 0, k: 'fuera de plazo', t: f.cobro === 'SI' ? 'Pagó tarde · no comisiona' : 'Fuera de plazo · no comisiona', c: '#ef4444', i: '⚠️' }
