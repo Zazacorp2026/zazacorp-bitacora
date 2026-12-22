@@ -551,6 +551,17 @@
 <script src="https://unpkg.com/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+@keyframes iaColor{0%,100%{border-color:#f59e0b;color:#fbbf24;box-shadow:0 0 0 0 rgba(245,158,11,.35)}50%{border-color:#a78bfa;color:#c4b5fd;box-shadow:0 0 0 4px rgba(167,139,250,.18)}}
+@keyframes iaLatido{0%,70%,100%{transform:scale(1)}78%{transform:scale(1.07)}86%{transform:scale(.98)}93%{transform:scale(1.04)}}
+@keyframes iaPunto{0%,100%{opacity:1}50%{opacity:.2}}
+.ia-llamativo{align-items:center;gap:8px;background:#15121f;border:1.5px solid #f59e0b;border-radius:20px;padding:6px 14px;font-size:12.5px;font-weight:800;font-family:'Space Grotesk',sans-serif;letter-spacing:.2px;cursor:pointer;white-space:nowrap;flex-shrink:0;animation:iaColor 2.4s ease-in-out infinite,iaLatido 2.4s ease-in-out infinite}
+.ia-llamativo:hover{animation-play-state:paused;border-color:#a78bfa;color:#fff}
+.ia-llamativo.ia-abierto{animation:none;border-color:#a78bfa;color:#fff}
+.ia-punto{width:8px;height:8px;border-radius:50%;background:#22c55e;animation:iaPunto 1.2s infinite}
+@media (max-width:700px){.ia-llamativo .ia-txt{display:none}.ia-llamativo{padding:6px 10px}}
+@media (prefers-reduced-motion:reduce){.ia-llamativo,.ia-punto{animation:none}}
+</style>
 </head>
 <body>
 
@@ -599,6 +610,8 @@
 <header>
   <div class="logo" style="display:flex;align-items:center;gap:12px">
     <img id="headerLogo" style="height:48px;width:auto" alt="Zazacorp">
+    <!-- (2026-12-22) Asistente de IA junto al logo: cambia de naranja a morado y late, para que la gente lo pruebe -->
+    <button id="iaFabBtn" class="ia-llamativo" onclick="iaToggleChat()" title="Asistente de estrategia (IA)" aria-label="Prueba Nexus con IA" style="display:none"><span style="font-size:16px">🤖</span><span class="ia-txt">Prueba Nexus con IA</span><span class="ia-punto"></span></button>
   </div>
   <div class="header-right">
     <button id="btnSincronizar" onclick="forzarRecarga()" title="Sincronizar con el servidor" style="background:#f59e0b;border:none;border-radius:8px;color:#111;font-size:12.5px;font-weight:800;letter-spacing:.3px;padding:7px 14px;cursor:pointer;font-family:'Space Grotesk',sans-serif;transition:all .2s" onmouseover="this.style.background='#fbbf24'" onmouseout="this.style.background='#f59e0b'">↻ SINCRONIZAR</button>
@@ -611,7 +624,6 @@
     <div id="bellWrap" style="position:relative;display:none">
       <button id="bellBtn" onclick="campanaAbrir()" title="Pendientes por autorizar y novedades" aria-label="Avisos" style="background:transparent;border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:14px;padding:3px 9px;cursor:pointer;position:relative">🔔<span id="bellBadge" style="display:none;position:absolute;top:-7px;right:-7px;min-width:17px;height:17px;line-height:17px;border-radius:9px;background:#ef4444;color:#fff;font-size:10px;font-weight:800;text-align:center;padding:0 4px"></span></button>
     </div>
-    <button id="iaFabBtn" onclick="iaToggleChat()" title="Asistente de estrategia (IA)" aria-label="Asistente de IA" style="display:none;background:transparent;border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:14px;padding:3px 9px;cursor:pointer">🤖</button>
     <div class="user-badge" id="userBadge" onclick="nxBadgeClick_(event)" title="Click para cerrar sesión (Jorge: ver como otro usuario)">
       <span id="userBadgeName">–</span>
       <span style="font-size:10px;opacity:.6">✕ salir</span>
@@ -2797,7 +2809,7 @@ function aplicarPermisoAsistente() {
   const tieneAcceso = IA_USUARIOS_AUTORIZADOS.has((_usuarioActual || '').toUpperCase());
   const btn = document.getElementById('iaFabBtn');
   const panel = document.getElementById('iaPanel');
-  if (btn) btn.style.display = tieneAcceso ? 'inline-block' : 'none';
+  if (btn) btn.style.display = tieneAcceso ? 'inline-flex' : 'none';
   if (!tieneAcceso && panel) { panel.style.display = 'none'; iaChatAbierto = false; }
 }
 
@@ -16482,10 +16494,11 @@ function iaToggleChat() {
   panel.style.display = iaChatAbierto ? 'flex' : 'none';
   const btn = document.getElementById('iaFabBtn');
   if (btn) {
-    btn.style.borderColor = iaChatAbierto ? 'var(--accent)' : 'var(--border)';
-    // Justo debajo del botón, mida lo que mida la barra (en celular ocupa varias líneas)
-    const y = Math.max(8, Math.min(btn.getBoundingClientRect().bottom + 10, window.innerHeight - 340));
+    btn.classList.toggle('ia-abierto', iaChatAbierto);
+    // Justo debajo del botón (ahora junto al logo, a la izquierda), mida lo que mida la barra
+    const rb = btn.getBoundingClientRect(), y = Math.max(8, Math.min(rb.bottom + 10, window.innerHeight - 340));
     panel.style.top = y + 'px';
+    panel.style.right = 'auto'; panel.style.left = Math.max(8, Math.min(rb.left, window.innerWidth - Math.min(360, window.innerWidth - 32) - 16)) + 'px';
     panel.style.maxHeight = 'calc(100vh - ' + (y + 16) + 'px)';
   }
   if (iaChatAbierto) {
