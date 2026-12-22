@@ -1843,7 +1843,8 @@ function cbwBoton_() {
 }
 function cbwVer_(on) { _cbw.on = on; _cbw.todas = false; renderWallet(document.getElementById('mainContent')); }
 async function cbwCargar_(forzar) {
-  const completo = _cbw.on === 'liq' && !!qzWalletVerComo, clave = (_usuarioActual || '') + '|' + qzWalletVerComo + (completo ? '|todo' : '');
+  // (2026-12-22) Jorge y contabilidad ven Cobranza y Liquidación desde enero 2026, aunque el Wallet de la ejecutiva esté apagado
+  const completo = !!qzWalletVerComo && (_cbw.on === 'liq' || qzEsAdmin() || nxEsConta_()), clave = (_usuarioActual || '') + '|' + qzWalletVerComo + (completo ? '|todo' : '');
   if (_cbw.data && _cbw.clave === clave && !forzar) return cbwPintar_();
   const n = ++_cbw.n;
   // (2026-12-22) "Actualizar cobros": lo que ya se ve se queda en pantalla mientras se vuelve a leer, y al final avisa.
