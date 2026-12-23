@@ -2026,8 +2026,10 @@ function cbwDetalleHTML_(f, d) {
   if (st.cargando || (!x && !st.err)) return h + '<div style="' + K + '">⏳ Cargando las líneas de la factura…</div></div>';
   if (st.err) return h + '<div style="font-size:12px;color:var(--red)">⚠️ ' + esc(st.err) + ' <button onclick="event.stopPropagation();_cbw.det[\'' + esc(f.factura) + '\']=null;_cbw.abierta=\'\';cbwAbrir_(\'' + esc(f.factura) + '\')" style="' + PP_BTN + ';padding:3px 8px;font-size:11px">Reintentar</button></div></div>';
   const ls = x.lineas || [], completo = !!x.completo, varias = new Set(ls.map(l => l.marca)).size > 1;
-  const ded = completo && cab.agencia ? (cab.agencia.ded != null ? cab.agencia.ded : 1 - (1 - cab.agencia.comision) * (1 - cab.agencia.over)) : 0;
-  if (completo && cab.agencia) {
+  const deF = !!(cab.agencia && cab.agencia.deFactura), ded = completo && cab.agencia ? (deF ? cab.agencia.over : 1 - (1 - cab.agencia.comision) * (1 - cab.agencia.over)) : 0;
+  if (completo && cab.agencia && deF) {
+    h += '<div style="font-size:12px;margin-bottom:10px;padding:7px 10px;border-radius:8px;background:rgba(167,139,250,.08);border:1px solid rgba(167,139,250,.4)">🏢 <b>Agencia:</b> comisión de agencia = el descuento de cada línea; si la línea no trae descuento (nos la factura aparte) ' + pct(cab.agencia.comision) + ' de Nexus · después over ' + pct(cab.agencia.over) + ' → base = lo que queda − over; producción: sobre el neto</div>';
+  } else if (completo && cab.agencia) {
     h += '<div style="font-size:12px;margin-bottom:10px;padding:7px 10px;border-radius:8px;background:rgba(167,139,250,.08);border:1px solid rgba(167,139,250,.4)">🏢 <b>Agencia:</b> comisión ' + pct(cab.agencia.comision) + ' y, sobre lo que queda, over ' + pct(cab.agencia.over) + ' → descuento total ' + pct(ded) + ' · alquiler: la comisión de la ejecutiva va sobre bruto × ' + pct(1 - ded) + '; producción: sobre el neto</div>';
   } else if (completo) h += '<div style="' + K + ';margin-bottom:8px">Cliente directo (no es agencia): la comisión va sobre el neto.</div>';
   // Comisión por línea: misma base que el Wallet (alquiler con agencia = bruto × (1 − comisión) × (1 − over); si no, neto).
@@ -2037,7 +2039,7 @@ function cbwDetalleHTML_(f, d) {
   const esProdL = l => /^(PRODUCCI|SERVICIO|MATERIA PRIMA)/.test(sinTil(l.tipo)) || (sinTil(l.tipo).indexOf('ALQUILER') === 0 && /^(SERVICIO\s+(DE\s+)?)?(DESMONTAJE|DESINSTALACION|CAMBIO|INSTALACION|PRODUCCION|TROQUEL)/.test(sinTil(l.desc)));
   const esAlqL = l => sinTil(l.tipo).indexOf('ALQUILER') === 0 && !esProdL(l);
   const prodComisiona = ((f.tipos || {})['Producción'] || []).length > 0 || (f.previa != null ? f.previaProd : f.comProd) > 0;
-  const baseL = l => esAlqL(l) ? (ded ? l.bruto * (1 - ded) : l.neto) : esProdL(l) && prodComisiona ? l.neto : 0;
+  const baseL = l => esAlqL(l) ? (deF ? nxBaseAgLinea_(l.bruto, l.neto, cab.agencia.comision, ded) : ded ? l.bruto * (1 - ded) : l.neto) : esProdL(l) && prodComisiona ? l.neto : 0;
   const comTot = com != null ? Number(com) : null, comProd = f.previa != null ? (f.previaProd || 0) : (f.comProd || 0), comAlq = comTot == null ? 0 : comTot - comProd;
   const sumB = fn => ls.filter(fn).reduce((a, l) => a + baseL(l), 0), bAlq = sumB(esAlqL), bProd = sumB(l => !esAlqL(l) && esProdL(l));
   const comL = l => comTot == null ? null : esAlqL(l) ? (bAlq ? comAlq * baseL(l) / bAlq : 0) : esProdL(l) ? (bProd ? comProd * baseL(l) / bProd : 0) : 0;
@@ -2054,7 +2056,7 @@ function cbwDetalleHTML_(f, d) {
   // Cómo sale la comisión, en una línea por tipo
   if (conBase) {
     const pctDe = t => ((f.tipos || {})[t] || []).length === 1 ? f.tipos[t][0] : null;
-    const linea = (t, base, monto, p) => base ? '<div>' + t + ': ' + (t === 'Alquiler' && ded ? 'bruto ' + m2(sum('bruto') - ls.filter(l => !esAlqL(l)).reduce((a, l) => a + l.bruto, 0)) + ' × ' + pct(1 - ded) + ' = ' : '') + 'base ' + m2(base) + (p != null ? ' × ' + pct(p) : '') + ' = <b style="color:var(--accent)">' + m2(monto) + '</b></div>' : '';
+    const linea = (t, base, monto, p) => base ? '<div>' + t + ': ' + (t === 'Alquiler' && ded && !deF ? ('bruto ' + m2(sum('bruto') - ls.filter(l => !esAlqL(l)).reduce((a, l) => a + l.bruto, 0))) + ' × ' + pct(1 - ded) + ' = ' : '') + 'base ' + m2(base) + (p != null ? ' × ' + pct(p) : '') + ' = <b style="color:var(--accent)">' + m2(monto) + '</b></div>' : '';
     h += '<div style="font-size:12px;margin-top:8px;line-height:1.7">' + linea('Alquiler', bAlq, comAlq, pctDe('Alquiler')) + linea('Producción', bProd, comProd, pctDe('Producción')) + '</div>';
   }
   h += '<div style="' + K + ';margin-top:8px">Clic otra vez en la fila para cerrar.</div></div>';
@@ -2064,16 +2066,16 @@ function cbwDetalleHTML_(f, d) {
 // Cada factura es una fila de total con sus líneas debajo (agrupadas: se pliegan con el [-] de Excel), igual que el detalle abierto.
 // Base y comisión de cada línea van con fórmula; la hoja "Por mes a pagar" suma con SUMIFS desde el detalle.
 function cbwLineasCom_(f, x) {
-  const ls = x.lineas || [], cab = x.cab || {}, ded = cab.agencia ? (cab.agencia.ded != null ? cab.agencia.ded : 1 - (1 - cab.agencia.comision) * (1 - cab.agencia.over)) : 0;
+  const ls = x.lineas || [], cab = x.cab || {}, deF = !!(cab.agencia && cab.agencia.deFactura), ded = cab.agencia ? (deF ? cab.agencia.over : 1 - (1 - cab.agencia.comision) * (1 - cab.agencia.over)) : 0;
   const sinTil = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
   const esProdL = l => /^(PRODUCCI|SERVICIO|MATERIA PRIMA)/.test(sinTil(l.tipo)) || (sinTil(l.tipo).indexOf('ALQUILER') === 0 && /^(SERVICIO\s+(DE\s+)?)?(DESMONTAJE|DESINSTALACION|CAMBIO|INSTALACION|PRODUCCION|TROQUEL)/.test(sinTil(l.desc)));
   const esAlqL = l => sinTil(l.tipo).indexOf('ALQUILER') === 0 && !esProdL(l);
   const prodComisiona = ((f.tipos || {})['Producción'] || []).length > 0 || (f.previa != null ? f.previaProd : f.comProd) > 0;
-  const baseL = l => esAlqL(l) ? (ded ? l.bruto * (1 - ded) : l.neto) : esProdL(l) && prodComisiona ? l.neto : 0;
+  const baseL = l => esAlqL(l) ? (deF ? nxBaseAgLinea_(l.bruto, l.neto, cab.agencia.comision, ded) : ded ? l.bruto * (1 - ded) : l.neto) : esProdL(l) && prodComisiona ? l.neto : 0;
   const com = f.previa != null ? f.previa : f.com, comTot = com != null ? Number(com) : null;
   const comProd = f.previa != null ? (f.previaProd || 0) : (f.comProd || 0), comAlq = comTot == null ? 0 : comTot - comProd;
   const sumB = fn => ls.filter(fn).reduce((a, l) => a + baseL(l), 0), bAlq = sumB(esAlqL), bProd = sumB(l => !esAlqL(l) && esProdL(l));
-  return { ded, comTot, filas: ls.map(l => {
+  return { ded, deF, agC: deF ? cab.agencia.comision : 0, comTot, filas: ls.map(l => {
     const alq = esAlqL(l), prod = !alq && esProdL(l), base = baseL(l), t = alq ? 'Alquiler' : 'Producción';
     const c = comTot == null ? null : alq ? (bAlq ? comAlq * base / bAlq : 0) : prod ? (bProd ? comProd * base / bProd : 0) : 0;
     const p1 = ((f.tipos || {})[t] || []).length === 1 ? f.tipos[t][0] : null;
@@ -2098,7 +2100,7 @@ async function cbwExcelDetalle_() {
     const ejs = [...new Set(filas.map(f => f.ej))].join(', ');
     const sub = 'Cobros al ' + (d.corte ? ppFechaCorta_(d.corte) : '—') + (d.corteAb ? ' · partidas abiertas al ' + ppFechaCorta_(d.corteAb) : '') + ' · ' + d.gracia + ' días de gracia · generado el ' + ppFechaCorta_(d.hoy || new Date().toISOString().slice(0, 10));
     // ── Detalle ──
-    const cols = [['Factura', 20], ['Cliente', 30], ['Marca', 18], ['Tipo', 18], ['Descripción', 46], ['Cant.', 7], ['Bruto', 13, M], ['Descuento', 12, M], ['Neto', 13, M], ['IVA', 12, M], ['% agencia', 10, P], ['Base comisión', 14, M], ['% comisión', 10, P], ['Comisión', 13, M],
+    const cols = [['Factura', 20], ['Cliente', 30], ['Marca', 18], ['Tipo', 18], ['Descripción', 46], ['Cant.', 7], ['Bruto', 13, M], ['Descuento', 12, M], ['Neto', 13, M], ['IVA', 12, M], ['% over agencia', 10, P], ['Base comisión', 14, M], ['% comisión', 10, P], ['Comisión', 13, M],
       ['Facturada', 12, D], ['Plazo (días)', 9], ['Vence', 12, D], ['Límite con gracia', 12, D], ['Pagó el cliente', 14, D], ['Mes a pagar a la ejecutiva', 20], ['Resultado', 15], ['Estado', 40], ['Ya pagado a la ejecutiva', 13, M], ['Fecha pago ejecutiva', 12, D], ['Ejecutiva', 14]];
     const S = wb.addWorksheet('Por mes a pagar', { views: [{ showGridLines: false }] }); // primero: se llena al final
     const ws = wb.addWorksheet('Detalle por factura', { views: [{ state: 'frozen', ySplit: 4, xSplit: 1 }], properties: { outlineProperties: { summaryBelow: false } } });
@@ -2125,7 +2127,7 @@ async function cbwExcelDetalle_() {
       calc.filas.forEach(y => {
         const i = ++n, l = y.l, rr = ws.getRow(i);
         rr.values = [f.factura, null, l.marca, l.tipo, l.desc, l.cant, l.bruto, l['desc$'], l.neto, l.iva, y.alq && calc.ded ? calc.ded : null,
-          y.base ? (y.alq && calc.ded ? { formula: 'G' + i + '*(1-K' + i + ')', result: R2(y.base) } : { formula: 'I' + i, result: y.base }) : 0,
+          y.base ? (y.alq && calc.ded ? { formula: (calc.deF ? (Math.abs(l.bruto - l.neto) > 0.005 ? 'I' + i : 'G' + i + '*(1-' + calc.agC + ')') : 'G' + i) + '*(1-K' + i + ')', result: R2(y.base) } : { formula: 'I' + i, result: y.base }) : 0,
           y.base && y.pct != null ? y.pct : null, y.com == null ? null : y.base && y.pct != null ? { formula: 'L' + i + '*M' + i, result: y.com } : R2(y.com)];
         rr.outlineLevel = 1; rr.getCell(1).font = { color: { argb: 'FF9CA3AF' }, size: 9 };
         if (!y.base) rr.getCell(12).note = y.alq || y.prod ? 'No comisiona' : 'No es alquiler ni producción: no comisiona';
@@ -5285,8 +5287,34 @@ function qzwDias_(a, b) { return Math.round((Date.parse(b + 'T12:00:00Z') - Date
 function qzwSuma_(a, n) { const d = new Date(a + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 function qzwDetHTML_(k) {
   if (!_qzwAb.has(k)) return '';
-  const e = qzwEstMarca_(k); if (!e || e.vacio) return '';
-  return '<div style="padding:2px 10px 12px 30px">' + e.todas.map(x => qzwFacCobroHTML_(x.f)).join('') + '</div>';
+  const e = qzwEstMarca_(k), calc = qzwCalcMarcaHTML_(k);
+  const cobro = e && !e.vacio ? e.todas.map(x => qzwFacCobroHTML_(x.f)).join('') : '';
+  return calc || cobro ? '<div style="padding:2px 10px 12px 30px">' + calc + cobro + '</div>' : '';
+}
+// (2026-12-23) "Cómo se calcula tu comisión" de una marca, paso a paso:
+// lo facturado (bruto − descuento = neto, + IVA) y la comisión (base − agencia − over × % = comisión).
+// (2026-12-23) Misma regla que qzPartesAgencia_ del servidor.
+function nxBaseAgLinea_(bruto, neto, com, over) { const t = Math.abs(bruto - neto) > 0.005 ? neto : bruto * (1 - com); return t * (1 - over); }
+function qzwCalcMarcaHTML_(k) {
+  const d = qzWalletData && qzWalletData.desglose, w = (qzWalletData.filas || []).find(f => qzwClaveFila_(f) === k);
+  const m = d && w && d[w.ejecutiva] && d[w.ejecutiva].marcas ? d[w.ejecutiva].marcas[k] : null;
+  if (!m || !w) return '';
+  const M = n => (n < 0 ? '-$' : '$') + Math.abs(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const P = n => (n * 100).toLocaleString('es-EC', { maximumFractionDigits: 2 }) + ' %';
+  const caja = (lab, v, col, sub, fuerte) => '<div style="flex:1 1 0;min-width:84px;background:' + (fuerte ? 'rgba(245,158,11,.1)' : 'var(--surface)') + ';border:1px solid ' + (fuerte ? 'var(--accent)' : 'var(--border)') + ';border-radius:9px;padding:7px 9px">' +
+    '<div style="font-size:9.5px;font-weight:800;letter-spacing:.05em;color:var(--muted);text-transform:uppercase;white-space:nowrap">' + lab + '</div>' +
+    '<div style="font-family:\'DM Mono\',monospace;font-size:13.5px;font-weight:800;color:' + col + ';margin-top:2px;white-space:nowrap">' + v + '</div>' +
+    (sub ? '<div style="font-size:10px;color:var(--muted);margin-top:1px;white-space:nowrap">' + sub + '</div>' : '') + '</div>';
+  const op = t => '<div style="align-self:center;font-size:15px;font-weight:900;color:var(--muted);padding:0 1px">' + t + '</div>';
+  const fila = (tit, partes) => '<div style="display:grid;grid-template-columns:96px 1fr;gap:8px;align-items:center;margin-top:8px"><div style="font-size:10.5px;font-weight:800;color:var(--muted);line-height:1.3">' + tit + '</div><div style="display:flex;gap:4px;align-items:stretch;overflow-x:auto">' + partes.join('') + '</div></div>';
+  const ag = !!m.agencia, tipo = qzwEsProd_(w) ? 'producción' : String(w.tipoCliente || '').toLowerCase();
+  const pasoFact = fila('1 · LO FACTURADO', [caja('Bruto', M(m.bruto), 'var(--text)', m.n + (m.n === 1 ? ' factura' : ' facturas')), op('−'), caja(ag ? 'Comisión agencia' : 'Descuento factura', M(m.desc), m.desc ? '#f87171' : 'var(--muted)', ag ? (m.aparte && !m.desc ? 'no viene: nos la factura aparte' : 'descontada en la factura') : ''), op('='), caja('Neto sin IVA', M(m.neto), 'var(--text)'), op('+'), caja('IVA', M(m.iva), 'var(--muted)', 'no comisiona'), op('='), caja('Total con IVA', M(m.total), 'var(--muted)', 'lo que paga el cliente')]);
+  const pasoCom = ag
+    ? fila('2 · TU COMISIÓN', [caja('Neto sin IVA', M(m.neto), 'var(--text)', m.aparte ? 'factura sin descuento' : 'ya sin comisión de agencia')].concat(m.aparte ? [op('−'), caja('Agencia aparte ' + P(m.agPct || 0), M(m.aparte), '#f87171', 'nos la factura aparte')] : [], [op('−'), caja('Over ' + P(m.overPct || 0), M(m.over), m.over ? '#fb923c' : 'var(--muted)', 'de la agencia'), op('='), caja('Base', M(m.base), 'var(--text)'), op('×'), caja('Comisiona', P(w.comisionPct), 'var(--text)', 'marca ' + tipo), op('='), caja('Comisión', M(w.comisionMonto), 'var(--accent)', '', true)]))
+    : fila('2 · TU COMISIÓN', [caja('Base = neto sin IVA', M(m.base), 'var(--text)', 'cliente directo'), op('×'), caja('Comisiona', P(w.comisionPct), 'var(--text)', 'marca ' + tipo), op('='), caja('Comisión', M(w.comisionMonto), 'var(--accent)', '', true)]);
+  const nota = ag ? '<div style="font-size:10.5px;color:var(--muted);margin-top:8px">La comisión de la agencia es el descuento que ya trae la factura; si la factura viene sin descuento es porque la agencia nos la factura aparte, y se resta con su % de Nexus. El over no está en la factura: se calcula con el % de Nexus.</div>' : '';
+  const dif = Math.abs(m.base * w.comisionPct - w.comisionMonto) > 0.05 ? '<div style="font-size:10.5px;color:#fbbf24;margin-top:6px">⚠ La comisión congelada del mes no coincide con la facturación de hoy (¿se cargó o corrigió una factura después?). Recalcula el mes.</div>' : '';
+  return '<div style="' + QZW_FAC_CARD + '"><div style="font-size:12.5px;font-weight:900">🧮 Cómo se calcula</div>' + pasoFact + pasoCom + nota + dif + '<div style="font-size:10.5px;color:var(--muted);margin-top:8px">3 · Se paga solo si el cliente pagó dentro de su plazo + gracia (abajo).</div></div>';
 }
 function qzwFacCobroHTML_(f) {
   const hoy = _qzwEst.hoy || nxHoyISO_(), F = ppFechaCorta_, D = n => n + (n === 1 ? ' día' : ' días');
@@ -5387,7 +5415,7 @@ function qzFilaMarcaHTML_(f) {
   const color = qzwEsProd_(f) ? QZ_WALLET_TIPO_COLOR.PRODUCCION : (QZ_WALLET_TIPO_COLOR[f.tipoCliente] || 'var(--muted)');
   const pastilla = t => '<span style="font-size:9.5px;font-weight:800;color:' + color + ';background:' + color + '1a;border:1px solid ' + color + ';border-radius:10px;padding:2px 8px;white-space:nowrap">' + t + '</span>';
   return '<div style="display:grid;grid-template-columns:' + QZW_COLS + ';gap:8px;align-items:center;padding:8px 10px;border-top:1px solid var(--border)">' +
-    '<span style="font-size:12px;color:var(--muted);padding-left:20px">' + esc(qzwEsProd_(f) ? String(f.marca || '—').replace(' (producción)', '') : (f.marca || '—')) + '</span>' +
+    '<span onclick="qzwToggleDet_(this.parentNode.querySelector(\'[data-qzwk]\').getAttribute(\'data-qzwk\'))" title="Ver cómo se calcula" style="font-size:12px;color:var(--muted);padding-left:20px;cursor:pointer"><span style="font-size:11px;margin-right:6px">🧮</span>' + esc(qzwEsProd_(f) ? String(f.marca || '—').replace(' (producción)', '') : (f.marca || '—')) + '</span>' +
     '<span style="text-align:center">' + pastilla(qzwEsProd_(f) ? 'PRODUCCIÓN' : f.tipoCliente) + '</span>' +
     '<span style="font-size:12px;color:var(--text);text-align:right">$' + f.ventaNeta.toLocaleString(undefined, { maximumFractionDigits: 0 }) + '</span>' +
     '<span style="font-size:12px;color:var(--muted);text-align:right">$' + f.netoPostAgencia.toLocaleString(undefined, { maximumFractionDigits: 0 }) + '</span>' +
@@ -5469,16 +5497,16 @@ function qzTablaWalletHTML_(filas, ej) {
 // (2026-12-23) Desglose de lo facturado: bruto, descuento, neto sin IVA, IVA, total con IVA, agencia + over y base de comisión.
 function qzDesgloseHTML_(d) {
   const M = n => (n < 0 ? '-$' : '$') + Math.abs(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const cols = [['Facturas', 'n'], ['Bruto', 'bruto'], ['Descuento en factura', 'desc', '−'], ['Neto sin IVA', 'neto'], ['IVA', 'iva', '+'], ['Total con IVA', 'total'], ['Comisión agencia + over', 'agencia', '−'], ['Base para comisión', 'base']];
+  const cols = [['Facturas', 'n'], ['Bruto', 'bruto'], ['Desc. factura (com. agencia)', 'desc', '−'], ['Neto sin IVA', 'neto'], ['IVA', 'iva', '+'], ['Total con IVA', 'total'], ['Com. agencia aparte', 'aparte', '−'], ['Over', 'over', '−'], ['Base comisión', 'base']];
   const tot = {}; cols.forEach(c => { tot[c[1]] = (d.alq[c[1]] || 0) + (d.prod[c[1]] || 0); });
   const hay = d.prod && (d.prod.n || d.prod.neto);
   const th = 'padding:8px 6px;font-size:9.5px;font-weight:800;letter-spacing:.04em;color:var(--muted);text-align:right;text-transform:uppercase;border-bottom:1px solid var(--border);line-height:1.25;vertical-align:bottom';
   const td = 'padding:9px 6px;text-align:right;font-family:\'DM Mono\',monospace;font-size:12.5px;white-space:nowrap';
-  const col = { neto: 'var(--text)', base: 'var(--accent)', agencia: '#f87171', desc: '#f87171', iva: 'var(--muted)', total: 'var(--muted)', bruto: 'var(--text)', n: 'var(--muted)' };
+  const col = { neto: 'var(--text)', base: 'var(--accent)', agencia: '#f87171', ag: '#f87171', aparte: '#f87171', over: '#fb923c', desc: '#f87171', iva: 'var(--muted)', total: 'var(--muted)', bruto: 'var(--text)', n: 'var(--muted)' };
   const fila = (lab, color, o, neg) => '<tr style="' + (neg ? 'border-top:2px solid var(--border);font-weight:800' : '') + '"><td style="padding:9px 10px;font-weight:800;white-space:nowrap"><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:' + color + ';margin-right:7px"></span>' + lab + '</td>' +
     cols.map(c => '<td style="' + td + ';color:' + (c[1] !== 'n' && Math.abs(o[c[1]] || 0) < 0.005 ? 'var(--muted)' : col[c[1]]) + (neg ? ';font-weight:800' : '') + '">' + (c[1] === 'n' ? (o.n || 0) : ((c[2] === '−' && o[c[1]] > 0.004 ? '−' : '') + M(o[c[1]]))) + '</td>').join('') + '</tr>';
   return '<div style="background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:14px">' +
-    '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin-bottom:8px"><div style="font-size:13px;font-weight:900">🧾 LO FACTURADO EN EL MES</div><div style="font-size:11px;color:var(--muted)">Bruto − descuento = <b style="color:var(--text)">neto sin IVA</b> · + IVA = total con IVA · Base para comisión = neto, o bruto − comisión de agencia y over si vendió una agencia</div></div>' +
+    '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin-bottom:8px"><div style="font-size:13px;font-weight:900">🧾 LO FACTURADO EN EL MES</div><div style="font-size:11px;color:var(--muted)">Bruto − descuento de la factura (es la comisión de agencia) = <b style="color:var(--text)">neto sin IVA</b> · + IVA = total con IVA · Si la agencia nos factura su comisión aparte (la factura viene sin descuento), se resta con su % de Nexus · Base para comisión = neto − comisión aparte − over (over con el % de Nexus)</div></div>' +
     '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="' + th + ';text-align:left">Tipo</th>' + cols.map(c => '<th style="' + th + '">' + c[0] + '</th>').join('') + '</tr></thead><tbody>' +
     fila('Alquiler', '#60a5fa', d.alq) + (hay ? fila('Producción', '#f472b6', d.prod) + fila('Total', 'var(--accent)', tot, true) : '') + '</tbody></table></div></div>';
 }
@@ -8130,11 +8158,13 @@ async function cgxCargarCom_() {
   _cgx.cargando = false;
   cgxPintar_();
 }
-// Lo que aporta una línea: la comisión de agencia sale del bruto, como en el Wallet (si no hay bruto, del neto)
+// Lo que aporta una línea a la agencia y a la ejecutiva, con la misma regla que el Wallet
 function cgxLinea_(d, com) {
   const neto = cgNum(d, 'Neto (Stotal)'), b = d['Bruto (PBase)'], bruto = cgNum(d, 'Bruto (PBase)');
-  const x = com && com.get(d), base = (b === '' || b == null || isNaN(Number(b))) ? neto : bruto, p = x ? x.p : 0;
-  return { bruto, neto, agencia: base * p, despues: p ? base * (1 - p) : neto, ejecutiva: x ? x.c : 0 };
+  // (2026-12-23) Comisión de agencia = descuento de la línea, o % de Nexus si la línea no trae descuento; luego el over. p = {c, o} (null = sin agencia).
+  const x = com && com.get(d), ag = x && x.p, br = (b === '' || b == null || isNaN(Number(b))) ? neto : bruto;
+  const base = ag ? nxBaseAgLinea_(br, neto, ag.c || 0, ag.o || 0) : neto;
+  return { bruto, neto, agencia: ag ? br - base : 0, despues: base, ejecutiva: x ? x.c : 0 };
 }
 function cgxNuevo_() { return { bruto: 0, neto: 0, agencia: 0, despues: 0, ejecutiva: 0, hay: 0, falta: 0, fac: new Set() }; }
 function cgxCalcular_(data, com) {
