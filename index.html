@@ -5308,9 +5308,9 @@ function qzwCalcMarcaHTML_(k) {
   const op = t => '<div style="align-self:center;font-size:15px;font-weight:900;color:var(--muted);padding:0 1px">' + t + '</div>';
   const fila = (tit, partes) => '<div style="display:grid;grid-template-columns:96px 1fr;gap:8px;align-items:center;margin-top:8px"><div style="font-size:10.5px;font-weight:800;color:var(--muted);line-height:1.3">' + tit + '</div><div style="display:flex;gap:4px;align-items:stretch;overflow-x:auto">' + partes.join('') + '</div></div>';
   const ag = !!m.agencia, tipo = qzwEsProd_(w) ? 'producción' : String(w.tipoCliente || '').toLowerCase();
-  const pasoFact = fila('1 · LO FACTURADO', [caja('Bruto', M(m.bruto), 'var(--text)', m.n + (m.n === 1 ? ' factura' : ' facturas')), op('−'), caja(ag ? 'Comisión agencia' : 'Descuento factura', M(m.desc), m.desc ? '#f87171' : 'var(--muted)', ag ? (m.aparte && !m.desc ? 'no viene: nos la factura aparte' : 'descontada en la factura') : ''), op('='), caja('Neto sin IVA', M(m.neto), 'var(--text)'), op('+'), caja('IVA', M(m.iva), 'var(--muted)', 'no comisiona'), op('='), caja('Total con IVA', M(m.total), 'var(--muted)', 'lo que paga el cliente')]);
+  const pasoFact = fila('1 · LO FACTURADO', [caja('Bruto', M(m.bruto), 'var(--text)', m.n + (m.n === 1 ? ' factura' : ' facturas')), op('−'), caja('Descuento factura', M(m.desc), m.desc ? '#f87171' : 'var(--muted)', ag ? (m.desc ? 'es la comisión de agencia' : 'sin descuento') : ''), op('='), caja('Neto facturado', M(m.neto), 'var(--text)', 'sin IVA')]);
   const pasoCom = ag
-    ? fila('2 · TU COMISIÓN', [caja('Neto sin IVA', M(m.neto), 'var(--text)', m.aparte ? 'factura sin descuento' : 'ya sin comisión de agencia')].concat(m.aparte ? [op('−'), caja('Agencia aparte ' + P(m.agPct || 0), M(m.aparte), '#f87171', 'nos la factura aparte')] : [], [op('−'), caja('Over ' + P(m.overPct || 0), M(m.over), m.over ? '#fb923c' : 'var(--muted)', 'de la agencia'), op('='), caja('Base', M(m.base), 'var(--text)'), op('×'), caja('Comisiona', P(w.comisionPct), 'var(--text)', 'marca ' + tipo), op('='), caja('Comisión', M(w.comisionMonto), 'var(--accent)', '', true)]))
+    ? fila('2 · TU COMISIÓN', [caja('Bruto', M(m.bruto), 'var(--text)'), op('−'), caja('Com. agencia ' + P(qzwAgInfo_(m).pct), M(qzwAgInfo_(m).monto), qzwAgInfo_(m).monto ? '#f87171' : 'var(--muted)', qzwAgInfo_(m).fuente === 'factura' ? 'descontada en la factura' : qzwAgInfo_(m).fuente === 'Nexus · aparte' ? '% de Nexus: nos la factura aparte' : qzwAgInfo_(m).fuente ? 'factura + % de Nexus' : 'sin comisión'), op('−'), caja('Over ' + P(m.overPct || 0), M(m.over), m.over ? '#fb923c' : 'var(--muted)', '% de Nexus'), op('='), caja('Base', M(m.base), 'var(--text)'), op('×'), caja('Comisiona', P(w.comisionPct), 'var(--text)', 'marca ' + tipo), op('='), caja('Comisión', M(w.comisionMonto), 'var(--accent)', '', true)])
     : fila('2 · TU COMISIÓN', [caja('Base = neto sin IVA', M(m.base), 'var(--text)', 'cliente directo'), op('×'), caja('Comisiona', P(w.comisionPct), 'var(--text)', 'marca ' + tipo), op('='), caja('Comisión', M(w.comisionMonto), 'var(--accent)', '', true)]);
   const nota = ag ? '<div style="font-size:10.5px;color:var(--muted);margin-top:8px">La comisión de la agencia es el descuento que ya trae la factura; si la factura viene sin descuento es porque la agencia nos la factura aparte, y se resta con su % de Nexus. El over no está en la factura: se calcula con el % de Nexus.</div>' : '';
   const dif = Math.abs(m.base * w.comisionPct - w.comisionMonto) > 0.05 ? '<div style="font-size:10.5px;color:#fbbf24;margin-top:6px">⚠ La comisión congelada del mes no coincide con la facturación de hoy (¿se cargó o corrigió una factura después?). Recalcula el mes.</div>' : '';
@@ -5491,24 +5491,87 @@ function qzTablaWalletHTML_(filas, ej) {
     '<div style="text-align:right"><div style="font-size:9.5px;font-weight:800;color:var(--muted);letter-spacing:.05em">COMISIÓN</div><div style="font-family:\'DM Mono\',monospace;font-size:14px;font-weight:800;color:var(--accent)">' + qzwResM_(monto) + '</div></div></div>';
   const sum = l => l.reduce((a, f) => a + (Number(f.comisionMonto) || 0), 0);
   return (d ? qzDesgloseHTML_(d) : '') +
-    (alq.length ? sep('🏙', 'ALQUILERES', alq.length + (alq.length === 1 ? ' marca' : ' marcas') + ' · espacios en vallas, pantallas y murales', '#60a5fa', alq.length, sum(alq)) + qzTablaWalletBloque_(alq) : '') +
-    (prod.length ? '<div style="height:22px"></div>' + sep('🎨', 'PRODUCCIÓN', prod.length + (prod.length === 1 ? ' marca' : ' marcas') + ' · cambios de lona, producciones especiales, instalación y desmontaje', '#f472b6', prod.length, sum(prod)) + qzTablaWalletBloque_(prod) : '');
+    (alq.length ? sep('🏙', 'ALQUILERES', alq.length + (alq.length === 1 ? ' marca' : ' marcas') + ' · espacios en vallas, pantallas y murales', '#60a5fa', alq.length, sum(alq)) + (d && d.marcas ? qzTablaWalletBloqueD_(alq, d) : qzTablaWalletBloque_(alq)) : '') +
+    (prod.length ? '<div style="height:22px"></div>' + sep('🎨', 'PRODUCCIÓN', prod.length + (prod.length === 1 ? ' marca' : ' marcas') + ' · cambios de lona, producciones especiales, instalación y desmontaje', '#f472b6', prod.length, sum(prod)) + (d && d.marcas ? qzTablaWalletBloqueD_(prod, d) : qzTablaWalletBloque_(prod)) : '');
 }
 // (2026-12-23) Desglose de lo facturado: bruto, descuento, neto sin IVA, IVA, total con IVA, agencia + over y base de comisión.
 function qzDesgloseHTML_(d) {
   const M = n => (n < 0 ? '-$' : '$') + Math.abs(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const cols = [['Facturas', 'n'], ['Bruto', 'bruto'], ['Desc. factura (com. agencia)', 'desc', '−'], ['Neto sin IVA', 'neto'], ['IVA', 'iva', '+'], ['Total con IVA', 'total'], ['Com. agencia aparte', 'aparte', '−'], ['Over', 'over', '−'], ['Base comisión', 'base']];
+  const cols = [['Facturas', 'n'], ['Bruto', 'bruto'], ['− Com. agencia / descuento', 'agt', '−'], ['= Neto después de agencia', 'net2'], ['− Over', 'over', '−'], ['= Base comisión', 'base']];
+  ['alq', 'prod'].forEach(k => { d[k].agt = (d[k].desc || 0) + (d[k].aparte || 0); d[k].net2 = (d[k].bruto || 0) - d[k].agt; });
   const tot = {}; cols.forEach(c => { tot[c[1]] = (d.alq[c[1]] || 0) + (d.prod[c[1]] || 0); });
   const hay = d.prod && (d.prod.n || d.prod.neto);
   const th = 'padding:8px 6px;font-size:9.5px;font-weight:800;letter-spacing:.04em;color:var(--muted);text-align:right;text-transform:uppercase;border-bottom:1px solid var(--border);line-height:1.25;vertical-align:bottom';
   const td = 'padding:9px 6px;text-align:right;font-family:\'DM Mono\',monospace;font-size:12.5px;white-space:nowrap';
-  const col = { neto: 'var(--text)', base: 'var(--accent)', agencia: '#f87171', ag: '#f87171', aparte: '#f87171', over: '#fb923c', desc: '#f87171', iva: 'var(--muted)', total: 'var(--muted)', bruto: 'var(--text)', n: 'var(--muted)' };
+  const col = { net2: 'var(--text)', neto: 'var(--text)', base: 'var(--accent)', agencia: '#f87171', ag: '#f87171', aparte: '#f87171', agt: '#f87171', over: '#fb923c', desc: '#f87171', iva: 'var(--muted)', total: 'var(--muted)', bruto: 'var(--text)', n: 'var(--muted)' };
   const fila = (lab, color, o, neg) => '<tr style="' + (neg ? 'border-top:2px solid var(--border);font-weight:800' : '') + '"><td style="padding:9px 10px;font-weight:800;white-space:nowrap"><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:' + color + ';margin-right:7px"></span>' + lab + '</td>' +
     cols.map(c => '<td style="' + td + ';color:' + (c[1] !== 'n' && Math.abs(o[c[1]] || 0) < 0.005 ? 'var(--muted)' : col[c[1]]) + (neg ? ';font-weight:800' : '') + '">' + (c[1] === 'n' ? (o.n || 0) : ((c[2] === '−' && o[c[1]] > 0.004 ? '−' : '') + M(o[c[1]]))) + '</td>').join('') + '</tr>';
   return '<div style="background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:14px">' +
-    '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin-bottom:8px"><div style="font-size:13px;font-weight:900">🧾 LO FACTURADO EN EL MES</div><div style="font-size:11px;color:var(--muted)">Bruto − descuento de la factura (es la comisión de agencia) = <b style="color:var(--text)">neto sin IVA</b> · + IVA = total con IVA · Si la agencia nos factura su comisión aparte (la factura viene sin descuento), se resta con su % de Nexus · Base para comisión = neto − comisión aparte − over (over con el % de Nexus)</div></div>' +
+    '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin-bottom:8px"><div style="font-size:13px;font-weight:900">🧾 LO FACTURADO EN EL MES</div><div style="font-size:11px;color:var(--muted)"><b style="color:var(--text)">Bruto − comisión de agencia (o descuento) = Neto después de agencia − over = Base comisión</b> · La comisión de agencia es el descuento que trae la factura; si no trae descuento (la agencia nos la factura aparte) sale del % de Nexus · El over siempre con el % de Nexus · Todo sin IVA</div></div>' +
     '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="' + th + ';text-align:left">Tipo</th>' + cols.map(c => '<th style="' + th + '">' + c[0] + '</th>').join('') + '</tr></thead><tbody>' +
     fila('Alquiler', '#60a5fa', d.alq) + (hay ? fila('Producción', '#f472b6', d.prod) + fila('Total', 'var(--accent)', tot, true) : '') + '</tbody></table></div></div>';
+}
+// (2026-12-23) Mismas columnas que "Lo facturado en el mes", por cliente y por marca (solo Jorge y contabilidad).
+const QZW_COLS_D = 'minmax(170px,1.8fr) minmax(86px,.85fr) minmax(118px,1.05fr) minmax(86px,.85fr) minmax(96px,.9fr) minmax(86px,.85fr) 56px minmax(80px,.8fr) minmax(150px,1.3fr)';
+function qzwAgInfo_(m) {
+  // Comisión de agencia unificada: lo que trae la factura + lo que nos factura aparte (del % de Nexus).
+  if (!m) return null;
+  const monto = (m.desc || 0) + (m.aparte || 0), pct = m.bruto ? monto / m.bruto : 0;
+  const fuente = !monto ? '' : !m.agencia ? 'descuento' : m.desc && m.aparte ? 'factura + Nexus' : m.aparte ? 'Nexus · aparte' : 'factura';
+  return { monto, pct, fuente };
+}
+function qzwSumM_(ms) { const o = { n: 0, bruto: 0, desc: 0, neto: 0, iva: 0, total: 0, aparte: 0, over: 0, base: 0, agencia: 0 }; ms.forEach(m => { if (!m) return; Object.keys(o).forEach(k => { o[k] += Number(m[k]) || 0; }); }); return o; }
+function qzwCeldasD_(m, fuerte) {
+  const M = n => (n < 0 ? '-$' : '$') + Math.abs(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const P = n => (n * 100).toLocaleString('es-EC', { maximumFractionDigits: 1 }) + '%';
+  const c = (v, col, sub) => '<span style="text-align:right;font-family:\'DM Mono\',monospace;font-size:' + (fuerte ? '12.5px;font-weight:800' : '12px') + ';color:' + col + ';white-space:nowrap">' + v + (sub ? '<span style="display:block;font-family:inherit;font-size:9.5px;color:var(--muted);font-weight:600">' + sub + '</span>' : '') + '</span>';
+  if (!m) return c('—', 'var(--muted)') + c('', '') + c('', '') + c('', '') + c('', '');
+  const a = qzwAgInfo_(m), op = m.overPct != null ? m.overPct : (m.over && (m.bruto - a.monto) ? m.over / (m.bruto - a.monto) : 0);
+  // Recorrido: Bruto − comisión de agencia (o descuento) = Neto − over = Base. El IVA no entra en la comisión.
+  return c(M(m.bruto), 'var(--text)') +
+    c(a.monto ? '−' + M(a.monto) : M(0), a.monto ? '#f87171' : 'var(--muted)', a.monto ? P(a.pct) + (fuerte ? '' : ' · ' + a.fuente) : '') +
+    c(M(m.bruto - a.monto), 'var(--text)') +
+    c(m.over ? '−' + M(m.over) : M(0), m.over ? '#fb923c' : 'var(--muted)', m.over && op && !fuerte ? P(op) + ' · Nexus' : '') +
+    c(M(m.base), 'var(--accent)');
+}
+function qzEncabezadoWalletD_() {
+  const h = (t, l) => '<span style="font-size:9.5px;color:var(--muted);font-weight:900;letter-spacing:.04em;text-align:' + (l ? 'left' : 'right') + ';line-height:1.2">' + t + '</span>';
+  return '<div style="display:grid;grid-template-columns:' + QZW_COLS_D + ';gap:8px;align-items:end;padding:0 10px 8px;border-bottom:2px solid var(--border)">' +
+    h('CLIENTE / MARCA', 1) + h('BRUTO') + h('− COM. AGENCIA / DESCUENTO') + h('= NETO DESPUÉS DE AGENCIA') + h('− OVER') + h('= BASE COMISIÓN') + h('× %') + h('= COMISIÓN') + '<span style="font-size:9.5px;color:var(--muted);font-weight:900;text-align:center">ESTADO</span></div>';
+}
+function qzTablaWalletBloqueD_(filas, d) {
+  const mDe = f => d.marcas[qzwClaveFila_(f)];
+  const porCliente = {}, orden = [];
+  filas.forEach(f => { if (!porCliente[f.cliente]) { porCliente[f.cliente] = []; orden.push(f.cliente); } porCliente[f.cliente].push(f); });
+  const inst = ++_qzWalletTablaInstancia, com = l => l.reduce((a, f) => a + (Number(f.comisionMonto) || 0), 0);
+  const M2 = n => '$' + (n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fila = f => {
+    const k = qzwClaveFila_(f), color = qzwEsProd_(f) ? QZ_WALLET_TIPO_COLOR.PRODUCCION : (QZ_WALLET_TIPO_COLOR[f.tipoCliente] || 'var(--muted)');
+    const pill = '<span style="font-size:8.5px;font-weight:800;color:' + color + ';border:1px solid ' + color + ';border-radius:8px;padding:1px 6px;margin-left:6px;white-space:nowrap">' + (qzwEsProd_(f) ? 'PRODUCCIÓN' : f.tipoCliente) + '</span>';
+    return '<div style="display:grid;grid-template-columns:' + QZW_COLS_D + ';gap:8px;align-items:center;padding:8px 10px;border-top:1px solid var(--border)">' +
+      '<span onclick="qzwToggleDet_(this.parentNode.querySelector(\'[data-qzwk]\').getAttribute(\'data-qzwk\'))" title="Ver cómo se calcula" style="font-size:12px;color:var(--muted);padding-left:18px;cursor:pointer;min-width:0"><span style="font-size:11px;margin-right:5px">🧮</span>' + esc(qzwEsProd_(f) ? String(f.marca || '—').replace(' (producción)', '') : (f.marca || '—')) + pill + '</span>' +
+      qzwCeldasD_(mDe(f)) +
+      '<span style="text-align:right;font-size:11px;font-weight:800;color:' + color + '">' + (f.comisionPct * 100).toFixed(1) + '%</span>' +
+      '<span style="text-align:right;font-family:\'DM Mono\',monospace;font-size:12.5px;font-weight:800;color:var(--accent)">' + M2(f.comisionMonto) + '</span>' +
+      '<span data-qzwk="' + esc(k) + '" style="text-align:center">' + qzwEstadoHTML_(k) + '</span>' +
+    '</div><div data-qzwdet="' + esc(k) + '">' + qzwDetHTML_(k) + '</div>';
+  };
+  const bloques = orden.map((cli, i) => {
+    const g = porCliente[cli], id = 'd' + inst + '_' + i, ks = g.map(qzwClaveFila_);
+    return '<div style="border:1px solid var(--border);border-radius:10px;margin-bottom:8px;overflow:hidden">' +
+      '<div onclick="qzToggleClienteWallet(\'' + id + '\')" style="display:grid;grid-template-columns:' + QZW_COLS_D + ';gap:8px;align-items:center;cursor:pointer;background:var(--surface2);padding:10px">' +
+        '<div style="min-width:0"><div style="display:flex;align-items:center;gap:7px"><span id="qzChev_' + id + '" style="display:inline-block;transition:transform .15s;color:var(--muted);font-size:10px">▸</span>' +
+        '<span style="font-size:12.5px;font-weight:800;color:var(--text)">' + esc(cli) + (g[0].esAgencia ? ' <span style="font-size:9.5px;color:var(--muted);font-weight:500">(agencia)</span>' : '') + '</span></div>' +
+        '<div style="font-size:10px;color:var(--muted);margin-left:17px;margin-top:2px">' + esc(qzResumenTiposCliente_(g)) + '</div></div>' +
+        qzwCeldasD_(qzwSumM_(g.map(mDe)), true) + '<span></span>' +
+        '<span style="text-align:right;font-family:\'DM Mono\',monospace;font-size:13px;font-weight:900;color:var(--accent)">' + M2(com(g)) + '</span>' +
+        '<span data-qzwks="' + esc(JSON.stringify(ks)) + '" style="text-align:center;font-size:10.5px">' + qzwEstadoClienteHTML_(ks) + '</span>' +
+      '</div><div id="qzDet_' + id + '" style="display:none">' + g.map(fila).join('') + '</div></div>';
+  }).join('');
+  return '<div style="overflow-x:auto"><div style="min-width:980px">' + qzEncabezadoWalletD_() + '<div style="margin-top:8px">' + bloques + '</div>' +
+    '<div style="border-top:2px solid var(--accent);margin-top:10px;padding:9px 10px 0;display:grid;grid-template-columns:' + QZW_COLS_D + ';gap:8px;align-items:center">' +
+    '<span style="font-size:11px;font-weight:900">TOTAL</span>' + qzwCeldasD_(qzwSumM_(filas.map(mDe)), true) + '<span></span>' +
+    '<span style="text-align:right;font-family:\'DM Mono\',monospace;font-size:14px;font-weight:900;color:var(--accent)">' + M2(com(filas)) + '</span><span></span></div></div></div>';
 }
 function qzTablaWalletBloque_(filas) {
   const totalVenta = filas.reduce((s, f) => s + f.ventaNeta, 0);
