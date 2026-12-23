@@ -5553,9 +5553,17 @@ function qzPintarWallet() {
     const nCli = new Set(filas.map(f => f.cliente)).size;
     const ventaProd = filas.filter(qzwEsProd_).reduce((s2, f) => s2 + (Number(f.ventaNeta) || 0), 0);
     const tarjeta = (t, v, color) => '<div style="background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:12px"><div style="font-size:10.5px;color:var(--muted);font-weight:700">' + t + '</div><div style="font-size:20px;font-weight:900;color:' + (color || 'var(--text)') + ';margin-top:4px">' + v + '</div></div>';
+    // (2026-12-23) Contabilidad no es la ejecutiva: ve "Comisión de ZULIA" con estimado vs real, como Jorge.
+    if (nxEsConta_()) {
+      const quien = [...new Set(filas.map(f => f.ejecutiva))].join(', '), totC = tot('comisionMonto');
+      _qzwReal.__conta = filas.map(qzwClaveFila_);
+      html += '<div style="background:rgba(245,158,11,.08);border:1px solid var(--accent);border-radius:10px;padding:12px 12px 12px 14px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:16px;overflow-x:auto">' +
+        '<div><div style="font-weight:900;font-size:13px;color:var(--text)">COMISIÓN DE ' + esc(quien) + ' · ' + esc(cbwMesTxt_(qzWalletMes)) + '</div><div style="font-size:10.5px;color:var(--muted);margin-top:3px">Estimado = todo lo facturado · Real = cobrado dentro de plazo + gracia (lo que se paga)</div></div>' +
+        '<div data-qzwreal="__conta" data-est="' + totC + '" data-grande style="margin-left:auto;flex-shrink:0">' + qzwResumenHTML_('__conta', totC, true) + '</div></div>';
+    }
     html += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px">' +
-      tarjeta('TU COMISIÓN DEL MES', '$' + tot('comisionMonto').toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), 'var(--accent)') +
-      tarjeta('VENTA DE ALQUILERES DEL MES', '$' + (tot('ventaNeta') - ventaProd).toLocaleString(undefined, { maximumFractionDigits: 0 })) +
+      (nxEsConta_() ? '' : tarjeta('TU COMISIÓN DEL MES', '$' + tot('comisionMonto').toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), 'var(--accent)')) +
+      tarjeta(nxEsConta_() ? 'VENTA DE ALQUILERES' : 'VENTA DE ALQUILERES DEL MES', '$' + (tot('ventaNeta') - ventaProd).toLocaleString(undefined, { maximumFractionDigits: 0 })) +
       (filas.some(qzwEsProd_) ? tarjeta('PRODUCCIÓN DEL MES', '$' + ventaProd.toLocaleString(undefined, { maximumFractionDigits: 0 }), '#f472b6') : '') +
       tarjeta('CLIENTES', String(nCli)) + '</div>';
     html += qzTablaWalletHTML_(filas);
