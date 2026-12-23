@@ -5079,7 +5079,7 @@ function qzToggleWalletEjecutiva(idSafe) {
   const abrir = detalle.style.display === 'none';
   if (abrir && !detalle.innerHTML) {
     const ej = Object.keys(qzWalletPorEjecutivaCache).find(k => k.replace(/[^A-Z0-9]/gi, '_') === idSafe);
-    detalle.innerHTML = ej ? qzTablaWalletHTML_(qzWalletPorEjecutivaCache[ej]) : '';
+    detalle.innerHTML = ej ? qzTablaWalletHTML_(qzWalletPorEjecutivaCache[ej], ej) : '';
   }
   detalle.style.display = abrir ? '' : 'none';
   if (chevron) chevron.style.transform = abrir ? 'rotate(90deg)' : 'rotate(0deg)';
@@ -5374,7 +5374,7 @@ function qzEncabezadoWalletHTML_() {
   return '<div style="display:grid;grid-template-columns:' + QZW_COLS + ';gap:8px;padding:0 10px 8px;border-bottom:2px solid var(--border)">' +
     '<span style="font-size:9.5px;color:var(--muted);font-weight:900">CLIENTE / MARCA</span>' +
     '<span style="font-size:9.5px;color:var(--muted);font-weight:900;text-align:center">TIPO</span>' +
-    '<span style="font-size:9.5px;color:var(--muted);font-weight:900;text-align:right">VENTA</span>' +
+    '<span style="font-size:9.5px;color:var(--muted);font-weight:900;text-align:right" title="Neto facturado sin IVA">NETO SIN IVA</span>' +
     '<span style="font-size:9.5px;color:var(--muted);font-weight:900;text-align:right">NETO POST-AG.</span>' +
     '<span style="font-size:9.5px;color:var(--muted);font-weight:900;text-align:right">%</span>' +
     '<span style="font-size:9.5px;color:var(--muted);font-weight:900;text-align:right">COMISIÓN</span>' +
@@ -5454,13 +5454,33 @@ function qzToggleClienteWallet(id) {
 let _qzWalletTablaInstancia = 0;
 
 // (2026-12-14) Si hay producción (solo quien la tiene en su acuerdo), se ve en su propio bloque, aparte de los alquileres.
-function qzTablaWalletHTML_(filas) {
-  const prod = filas.filter(qzwEsProd_);
-  if (!prod.length) return qzTablaWalletBloque_(filas);
-  const alq = filas.filter(f => !qzwEsProd_(f));
-  const tit = (t, color) => '<div style="font-size:11.5px;font-weight:900;letter-spacing:.4px;color:' + color + ';margin:0 0 8px">' + t + '</div>';
-  return (alq.length ? tit('🏙 ALQUILERES', 'var(--text)') + qzTablaWalletBloque_(alq) + '<div style="height:20px"></div>' : '') +
-    tit('🎨 PRODUCCIÓN <span style="font-weight:500;color:var(--muted)">(cambios de lona, producciones especiales, instalación)</span>', '#f472b6') + qzTablaWalletBloque_(prod);
+function qzTablaWalletHTML_(filas, ej) {
+  const prod = filas.filter(qzwEsProd_), alq = filas.filter(f => !qzwEsProd_(f));
+  const d = ej && qzWalletData && qzWalletData.desglose ? qzWalletData.desglose[ej] : null;
+  // (2026-12-23) Separadores grandes: que se vea dónde empieza alquiler y dónde producción
+  const sep = (ico, t, sub, color, n, monto) => '<div style="display:flex;align-items:center;gap:12px;background:' + color + '1f;border:1px solid ' + color + '66;border-left:5px solid ' + color + ';border-radius:10px;padding:11px 14px;margin:6px 0 10px">' +
+    '<span style="font-size:20px">' + ico + '</span><div style="flex:1"><div style="font-size:15px;font-weight:900;letter-spacing:.6px;color:' + color + '">' + t + '</div><div style="font-size:11px;color:var(--muted);margin-top:1px">' + sub + '</div></div>' +
+    '<div style="text-align:right"><div style="font-size:9.5px;font-weight:800;color:var(--muted);letter-spacing:.05em">COMISIÓN</div><div style="font-family:\'DM Mono\',monospace;font-size:14px;font-weight:800;color:var(--accent)">' + qzwResM_(monto) + '</div></div></div>';
+  const sum = l => l.reduce((a, f) => a + (Number(f.comisionMonto) || 0), 0);
+  return (d ? qzDesgloseHTML_(d) : '') +
+    (alq.length ? sep('🏙', 'ALQUILERES', alq.length + (alq.length === 1 ? ' marca' : ' marcas') + ' · espacios en vallas, pantallas y murales', '#60a5fa', alq.length, sum(alq)) + qzTablaWalletBloque_(alq) : '') +
+    (prod.length ? '<div style="height:22px"></div>' + sep('🎨', 'PRODUCCIÓN', prod.length + (prod.length === 1 ? ' marca' : ' marcas') + ' · cambios de lona, producciones especiales, instalación y desmontaje', '#f472b6', prod.length, sum(prod)) + qzTablaWalletBloque_(prod) : '');
+}
+// (2026-12-23) Desglose de lo facturado: bruto, descuento, neto sin IVA, IVA, total con IVA, agencia + over y base de comisión.
+function qzDesgloseHTML_(d) {
+  const M = n => (n < 0 ? '-$' : '$') + Math.abs(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const cols = [['Facturas', 'n'], ['Bruto', 'bruto'], ['Descuento en factura', 'desc', '−'], ['Neto sin IVA', 'neto'], ['IVA', 'iva', '+'], ['Total con IVA', 'total'], ['Comisión agencia + over', 'agencia', '−'], ['Base para comisión', 'base']];
+  const tot = {}; cols.forEach(c => { tot[c[1]] = (d.alq[c[1]] || 0) + (d.prod[c[1]] || 0); });
+  const hay = d.prod && (d.prod.n || d.prod.neto);
+  const th = 'padding:8px 6px;font-size:9.5px;font-weight:800;letter-spacing:.04em;color:var(--muted);text-align:right;text-transform:uppercase;border-bottom:1px solid var(--border);line-height:1.25;vertical-align:bottom';
+  const td = 'padding:9px 6px;text-align:right;font-family:\'DM Mono\',monospace;font-size:12.5px;white-space:nowrap';
+  const col = { neto: 'var(--text)', base: 'var(--accent)', agencia: '#f87171', desc: '#f87171', iva: 'var(--muted)', total: 'var(--muted)', bruto: 'var(--text)', n: 'var(--muted)' };
+  const fila = (lab, color, o, neg) => '<tr style="' + (neg ? 'border-top:2px solid var(--border);font-weight:800' : '') + '"><td style="padding:9px 10px;font-weight:800;white-space:nowrap"><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:' + color + ';margin-right:7px"></span>' + lab + '</td>' +
+    cols.map(c => '<td style="' + td + ';color:' + (c[1] !== 'n' && Math.abs(o[c[1]] || 0) < 0.005 ? 'var(--muted)' : col[c[1]]) + (neg ? ';font-weight:800' : '') + '">' + (c[1] === 'n' ? (o.n || 0) : ((c[2] === '−' && o[c[1]] > 0.004 ? '−' : '') + M(o[c[1]]))) + '</td>').join('') + '</tr>';
+  return '<div style="background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:14px">' +
+    '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin-bottom:8px"><div style="font-size:13px;font-weight:900">🧾 LO FACTURADO EN EL MES</div><div style="font-size:11px;color:var(--muted)">Bruto − descuento = <b style="color:var(--text)">neto sin IVA</b> · + IVA = total con IVA · Base para comisión = neto, o bruto − comisión de agencia y over si vendió una agencia</div></div>' +
+    '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="' + th + ';text-align:left">Tipo</th>' + cols.map(c => '<th style="' + th + '">' + c[0] + '</th>').join('') + '</tr></thead><tbody>' +
+    fila('Alquiler', '#60a5fa', d.alq) + (hay ? fila('Producción', '#f472b6', d.prod) + fila('Total', 'var(--accent)', tot, true) : '') + '</tbody></table></div></div>';
 }
 function qzTablaWalletBloque_(filas) {
   const totalVenta = filas.reduce((s, f) => s + f.ventaNeta, 0);
@@ -5561,12 +5581,13 @@ function qzPintarWallet() {
         '<div><div style="font-weight:900;font-size:13px;color:var(--text)">COMISIÓN DE ' + esc(quien) + ' · ' + esc(cbwMesTxt_(qzWalletMes)) + '</div><div style="font-size:10.5px;color:var(--muted);margin-top:3px">Estimado = todo lo facturado · Real = cobrado dentro de plazo + gracia (lo que se paga)</div></div>' +
         '<div data-qzwreal="__conta" data-est="' + totC + '" data-grande style="margin-left:auto;flex-shrink:0">' + qzwResumenHTML_('__conta', totC, true) + '</div></div>';
     }
-    html += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px">' +
+    const ejD = filas[0] && filas[0].ejecutiva, conDesglose = !!(qzWalletData.desglose && ejD && qzWalletData.desglose[ejD]);
+    if (!conDesglose) html += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px">' +
       (nxEsConta_() ? '' : tarjeta('TU COMISIÓN DEL MES', '$' + tot('comisionMonto').toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), 'var(--accent)')) +
-      tarjeta(nxEsConta_() ? 'VENTA DE ALQUILERES' : 'VENTA DE ALQUILERES DEL MES', '$' + (tot('ventaNeta') - ventaProd).toLocaleString(undefined, { maximumFractionDigits: 0 })) +
-      (filas.some(qzwEsProd_) ? tarjeta('PRODUCCIÓN DEL MES', '$' + ventaProd.toLocaleString(undefined, { maximumFractionDigits: 0 }), '#f472b6') : '') +
+      tarjeta('VENTA DE ALQUILERES · NETO SIN IVA', '$' + (tot('ventaNeta') - ventaProd).toLocaleString(undefined, { maximumFractionDigits: 0 })) +
+      (filas.some(qzwEsProd_) ? tarjeta('PRODUCCIÓN · NETO SIN IVA', '$' + ventaProd.toLocaleString(undefined, { maximumFractionDigits: 0 }), '#f472b6') : '') +
       tarjeta('CLIENTES', String(nCli)) + '</div>';
-    html += qzTablaWalletHTML_(filas);
+    html += qzTablaWalletHTML_(filas, conDesglose ? ejD : '');
   }
 
   html += '<div style="margin-top:10px;font-size:10px;color:var(--muted)">Congelado el ' + esc((filas[0] && filas[0].fechaCongelado) || '') +
