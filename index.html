@@ -5330,10 +5330,34 @@ function qzwFacCobroHTML_(f) {
   }
   return h + '</div>';
 }
+// ── Estimado vs real (2026-12-22): el Wallet calcula todo lo facturado (estimado); "real" = solo lo que el cliente
+// pagó dentro de su plazo + gracia. Cada factura cuenta una vez aunque tenga varias marcas.
+const _qzwReal = {};
+function qzwRealCalc_(ks) {
+  if (!_qzwEst.mapa || _qzwEst.clave !== qzwEstClave_() || _qzwEst.oculto) return null;
+  const vistas = new Set(), t = { real: 0, porCobrar: 0, noPaga: 0, confirmar: 0 };
+  ks.forEach(k => (_qzwEst.mapa[k] || []).forEach(f => {
+    const id = f.factura + '|' + f.ej; if (vistas.has(id)) return; vistas.add(id);
+    const c = Number(cbwCom_(f)) || 0;
+    if (f.est === 'GANADA') t.real += c; else if (f.est === 'POR_GANAR') t.porCobrar += c; else if (f.est === 'PERDIDA') t.noPaga += c; else t.confirmar += c;
+  }));
+  return t;
+}
+function qzwRealHTML_(id, grande) {
+  const ks = _qzwReal[id]; if (!ks) return '';
+  if (_qzwEst.oculto && _qzwEst.clave === qzwEstClave_()) return '';
+  const t = qzwRealCalc_(ks);
+  if (!t) return '<span style="font-size:11px;color:var(--muted)">Real: calculando…</span>';
+  const M = n => '$' + n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const chip = (txt, v, c) => v > 0.004 ? '<span style="color:' + c + '">' + txt + ' ' + M(v) + '</span>' : '';
+  const det = [chip('por cobrar', t.porCobrar, '#60a5fa'), chip('no se paga', t.noPaga, '#ef4444'), chip('por confirmar', t.confirmar, '#9ca3af')].filter(Boolean).join('<span style="color:var(--muted)"> · </span>');
+  return '<div style="text-align:right;line-height:1.3"><div style="font-size:' + (grande ? '18' : '13') + 'px;font-weight:900;color:#10b981" title="Solo lo que el cliente pagó dentro de su plazo + gracia">Real ' + M(t.real) + '</div>' + (det ? '<div style="font-size:10.5px;font-weight:700">' + det + '</div>' : '') + '</div>';
+}
 const QZW_FAC_CARD = 'background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-top:10px';
 function qzwEstadoRefrescar_() {
   document.querySelectorAll('[data-qzwk]').forEach(el => { el.innerHTML = qzwEstadoHTML_(el.getAttribute('data-qzwk')); });
   document.querySelectorAll('[data-qzwdet]').forEach(el => { el.innerHTML = qzwDetHTML_(el.getAttribute('data-qzwdet')); });
+  document.querySelectorAll('[data-qzwreal]').forEach(el => { el.innerHTML = qzwRealHTML_(el.getAttribute('data-qzwreal'), el.hasAttribute('data-grande')); });
   document.querySelectorAll('[data-qzwks]').forEach(el => { el.innerHTML = qzwEstadoClienteHTML_(JSON.parse(el.getAttribute('data-qzwks'))); });
   const oc = _qzwEst.oculto && _qzwEst.clave === qzwEstClave_();
   document.querySelectorAll('.qzwEstCab').forEach(el => { el.textContent = oc ? '' : 'ESTADO'; });
@@ -5494,9 +5518,11 @@ function qzPintarWallet() {
     const porEjecutiva = {};
     filas.forEach(f => { (porEjecutiva[f.ejecutiva] = porEjecutiva[f.ejecutiva] || []).push(f); });
     const totalGeneral = filas.reduce((s, f) => s + f.comisionMonto, 0);
-    html += '<div style="background:rgba(245,158,11,.08);border:1px solid var(--accent);border-radius:10px;padding:12px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center">' +
+    _qzwReal.__total = filas.map(qzwClaveFila_);
+    html += '<div style="background:rgba(245,158,11,.08);border:1px solid var(--accent);border-radius:10px;padding:12px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap">' +
       '<div style="font-weight:900;font-size:13px;color:var(--text)">TOTAL COMISIONES DEL MES</div>' +
-      '<div style="font-weight:900;font-size:18px;color:var(--accent)">$' + totalGeneral.toLocaleString(undefined, { maximumFractionDigits: 2 }) + '</div></div>';
+      '<div style="display:flex;gap:22px;align-items:flex-start;margin-left:auto"><div style="text-align:right;line-height:1.3"><div style="font-weight:900;font-size:18px;color:var(--accent)" title="Todo lo facturado del mes, sin mirar la cobranza">Estimado $' + totalGeneral.toLocaleString(undefined, { maximumFractionDigits: 2 }) + '</div><div style="font-size:10.5px;color:var(--muted)">todo lo facturado</div></div>' +
+      '<div data-qzwreal="__total" data-grande>' + qzwRealHTML_('__total', true) + '</div></div></div>';
     // Colapsado por ejecutiva — el detalle solo se arma/muestra al
     // hacer clic en el nombre, para no mostrar de entrada decenas de
     // filas de todas las ejecutivas a la vez.
@@ -5506,7 +5532,8 @@ function qzPintarWallet() {
       html += '<div style="border:1px solid var(--border);border-radius:10px;margin-bottom:8px;overflow:hidden">' +
         '<div onclick="qzToggleWalletEjecutiva(\'' + idSafe + '\')" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;cursor:pointer;background:var(--surface2)">' +
           '<div style="font-weight:900;font-size:12.5px;color:var(--text)"><span id="qzWalletChevron_' + idSafe + '" style="display:inline-block;transition:transform .15s;margin-right:6px">▸</span>👤 ' + esc(ej) + ' <span style="color:var(--muted);font-weight:500">(' + porEjecutiva[ej].length + ')</span></div>' +
-          '<div style="font-weight:800;font-size:12.5px;color:var(--accent)">$' + subtotal.toLocaleString(undefined, { maximumFractionDigits: 2 }) + '</div>' +
+          '<div style="display:flex;gap:18px;align-items:flex-start"><div style="text-align:right;line-height:1.3"><div style="font-weight:800;font-size:12.5px;color:var(--accent)" title="Todo lo facturado, sin mirar la cobranza">Estimado $' + subtotal.toLocaleString(undefined, { maximumFractionDigits: 2 }) + '</div></div>' +
+          '<div data-qzwreal="' + idSafe + '">' + ((_qzwReal[idSafe] = porEjecutiva[ej].map(qzwClaveFila_)), qzwRealHTML_(idSafe)) + '</div></div>' +
         '</div>' +
         '<div id="qzWalletDetalle_' + idSafe + '" style="display:none;padding:10px"></div>' +
       '</div>';
