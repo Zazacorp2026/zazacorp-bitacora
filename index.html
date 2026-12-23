@@ -2442,11 +2442,14 @@ function cbIrSubir_() { if (!_cfg) _cfg = { sub: 'cobranza' }; else _cfg.sub = '
 async function cbwMarcar_(factura, quitar) {
   let fecha = '';
   if (!quitar) {
-    const v = await nxPrompt_('Fecha en que se cobró la factura ' + factura + ' (dd/mm/aaaa)');
-    if (v == null) return;
-    const m = v.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-    if (!m) { showToast('❌ Escribe la fecha así: 05/11/2026', 'error'); return; }
-    fecha = v.trim();
+    // (2026-12-23) Calendario en vez de escribir la fecha a mano; no deja poner fechas futuras.
+    const hoy = nxHoyISO_();
+    const r = await nxDialogo_({ titulo: '💵 Marcar cobrada', subtitulo: 'Factura ' + factura, botonSi: 'Continuar',
+      cuerpo: '<label style="font-size:11px;font-weight:800;color:var(--muted);letter-spacing:.04em">FECHA EN QUE PAGÓ EL CLIENTE</label><input data-campo="f" type="date" max="' + hoy + '" style="' + NX_DLG_INP + ';margin-top:6px">',
+      validar: x => !x.f ? 'Elige la fecha en el calendario' : x.f > hoy ? 'La fecha no puede ser futura' : '',
+      alAbrir: ov => { const i = ov.querySelector('[data-campo="f"]'); setTimeout(() => { i.focus(); try { i.showPicker && i.showPicker(); } catch (e) {} }, 80); } });
+    if (!r) return;
+    const [y, mo, d] = r.f.split('-'); fecha = d + '/' + mo + '/' + y;
   }
   const pin = await cfgPedirPin_(quitar ? 'Quitar la marca de cobro' : 'Marcar cobrada el ' + fecha);
   if (!pin) return;
@@ -5635,12 +5638,15 @@ function qzPintarWallet() {
   if (esJorge) {
     const porEjecutiva = {};
     filas.forEach(f => { (porEjecutiva[f.ejecutiva] = porEjecutiva[f.ejecutiva] || []).push(f); });
-    const totalGeneral = filas.reduce((s, f) => s + f.comisionMonto, 0);
-    _qzwReal.__total = filas.map(qzwClaveFila_);
+    // (2026-12-23) Arriba solo lo que se PAGA (quien comisiona: hoy Zulia). Lo de las demás es informativo y va aparte.
+    const pagan = new Set(NX_CONTA_VE.map(x => String(x).toUpperCase())), esPaga = ej => pagan.has(String(ej).toUpperCase());
+    const fPaga = filas.filter(f => esPaga(f.ejecutiva)), totalPaga = fPaga.reduce((s, f) => s + f.comisionMonto, 0);
+    const info = Object.keys(porEjecutiva).filter(ej => !esPaga(ej)).sort(), totalInfo = filas.filter(f => !esPaga(f.ejecutiva)).reduce((s, f) => s + f.comisionMonto, 0);
+    _qzwReal.__total = fPaga.map(qzwClaveFila_);
     html += '<div style="background:rgba(245,158,11,.08);border:1px solid var(--accent);border-radius:10px;padding:12px 12px 12px 14px;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:16px">' +
-      '<div><div style="font-weight:900;font-size:13px;color:var(--text)">TOTAL COMISIONES DEL MES</div><div style="font-size:10.5px;color:var(--muted);margin-top:3px">Estimado = todo lo facturado · Real = cobrado dentro de plazo + gracia</div></div>' +
-      '<div data-qzwreal="__total" data-est="' + totalGeneral + '" data-grande style="margin-left:auto;flex-shrink:0">' + qzwResumenHTML_('__total', totalGeneral, true) + '</div></div>' +
-      '<div style="font-size:10.5px;color:var(--muted);margin:0 2px 10px">La cobranza (real, por cobrar…) se mide solo para quien comisiona; en las demás sale —.</div>';
+      '<div><div style="font-weight:900;font-size:13px;color:var(--text)">COMISIÓN A PAGAR · ' + esc([...new Set(fPaga.map(f => f.ejecutiva))].join(', ') || 'nadie este mes') + '</div><div style="font-size:10.5px;color:var(--muted);margin-top:3px">Estimado = todo lo facturado · Real = cobrado dentro de plazo + gracia (lo que se paga)</div></div>' +
+      '<div data-qzwreal="__total" data-est="' + totalPaga + '" data-grande style="margin-left:auto;flex-shrink:0">' + qzwResumenHTML_('__total', totalPaga, true) + '</div></div>' +
+      (info.length ? '<div style="font-size:11px;color:var(--muted);margin:0 2px 10px">ℹ️ <b>Informativo, no se paga:</b> ' + info.map(ej => esc(ej) + ' ' + qzwResM_(porEjecutiva[ej].reduce((s, f) => s + f.comisionMonto, 0))).join(' · ') + ' — total <b>' + qzwResM_(totalInfo) + '</b></div>' : '');
     // Colapsado por ejecutiva — el detalle solo se arma/muestra al
     // hacer clic en el nombre, para no mostrar de entrada decenas de
     // filas de todas las ejecutivas a la vez.
@@ -5650,7 +5656,8 @@ function qzPintarWallet() {
       html += '<div style="border:1px solid var(--border);border-radius:10px;margin-bottom:8px;overflow:hidden">' +
         '<div onclick="qzToggleWalletEjecutiva(\'' + idSafe + '\')" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;cursor:pointer;background:var(--surface2)">' +
           '<div style="font-weight:900;font-size:12.5px;color:var(--text)"><span id="qzWalletChevron_' + idSafe + '" style="display:inline-block;transition:transform .15s;margin-right:6px">▸</span>👤 ' + esc(ej) + ' <span style="color:var(--muted);font-weight:500">(' + porEjecutiva[ej].length + ')</span></div>' +
-          '<div data-qzwreal="' + idSafe + '" data-est="' + subtotal + '">' + ((_qzwReal[idSafe] = porEjecutiva[ej].map(qzwClaveFila_)), qzwResumenHTML_(idSafe, subtotal)) + '</div>' +
+          (esPaga(ej) ? '<div data-qzwreal="' + idSafe + '" data-est="' + subtotal + '">' + ((_qzwReal[idSafe] = porEjecutiva[ej].map(qzwClaveFila_)), qzwResumenHTML_(idSafe, subtotal)) + '</div>'
+            : '<div style="display:grid;grid-template-columns:118px 482px;gap:10px;align-items:center">' + qzwResCelda_('Estimado', qzwResM_(subtotal), 'var(--muted)') + '<div style="font-size:11px;color:var(--muted);text-align:right;font-weight:700">No comisiona · informativo</div></div>') +
         '</div>' +
         '<div id="qzWalletDetalle_' + idSafe + '" style="display:none;padding:10px"></div>' +
       '</div>';
