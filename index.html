@@ -1885,6 +1885,7 @@ function cbwEstado_(f, d) {
   const com = cbwCom_(f) != null, a = f.dias;
   switch (f.cod) {
     case 'COBRADA': return ['Cobrada a tiempo', 'green'];
+    case 'SUPUESTO_ORION': return [(f.est === 'GANADA' ? 'Se da por cobrada el ' : 'Se dará por cobrada el ') + ppFechaCorta_(f.pago) + ' · Orion, 30 días después de facturar', f.est === 'GANADA' ? 'green' : 'blue'];
     case 'COBRADA_GRACIA': return ['Cobrada con ' + cbwDias_(a) + ' de atraso' + (com ? ' · dentro de la gracia' : ''), 'green'];
     case 'COBRADA_TARDE': return ['Cobrada con ' + cbwDias_(a) + ' de atraso' + (com ? ' · no comisiona' : ''), com ? 'red' : 'gray'];
     case 'EN_PLAZO': return [a === 0 ? 'Vence hoy' : (a === -1 ? 'Queda ' : 'Quedan ') + cbwDias_(-a), -a <= 14 ? 'yellow' : 'blue'];
@@ -1957,7 +1958,7 @@ function cbwPintar_() {
     ppKpi_('Facturado', m2(fact), real.length + ' facturas', 'var(--accent)') + ppKpi_('Cobrado', m2(cobr), (fact ? Math.round(cobr / fact * 100) : 0) + '% · incluye retenciones', '#10b981') + ppKpi_('Por cobrar', m2(porC), deben.length + ' facturas', '#ef4444') +
     (sinD.length ? ppKpi_('Sin dato de pago', m2(sinDato), sinD.length + ' facturas · ' + (d.corteAb ? 'revisar si se anularon' : 'sube las partidas abiertas'), '') : '') + '</div>';
   h += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">' + Object.keys(CBW_FILTROS).map(k => '<button onclick="_cbw.filtro=\'' + k + '\';_cbw.todas=false;cbwPintar_()" style="' + PP_BTN + (k === _cbw.filtro ? ';border-color:var(--accent);color:var(--accent)' : '') + '">' + CBW_FILTROS[k][0] + ' (' + base.filter(CBW_FILTROS[k][1]).length + ')</button>').join('') + '</div>';
-  const orden = f => ['EN_GRACIA', 'FALTA_REPORTE', 'EN_PLAZO', 'VENCIDA', 'SIN_PLAZO', 'CERRADA', 'SIN_FACTURA', 'NO_ABIERTA', 'TARDE_SIN_DIA', 'COBRADA_TARDE', 'COBRADA_GRACIA', 'COBRADA_SIN_DIA', 'COBRADA'].indexOf(f.cod);
+  const orden = f => ['EN_GRACIA', 'FALTA_REPORTE', 'EN_PLAZO', 'VENCIDA', 'SIN_PLAZO', 'CERRADA', 'SIN_FACTURA', 'NO_ABIERTA', 'TARDE_SIN_DIA', 'COBRADA_TARDE', 'COBRADA_GRACIA', 'COBRADA_SIN_DIA', 'SUPUESTO_ORION', 'COBRADA'].indexOf(f.cod);
   const lista = base.filter(CBW_FILTROS[_cbw.filtro][1]).sort((a, b) => (orden(a) - orden(b)) || (a.vence < b.vence ? -1 : a.vence > b.vence ? 1 : 0));
   _cbw.listaExp = lista; // (2026-12-22) lo que se ve con los filtros → Excel detallado
   const ver = _cbw.todas ? lista : lista.slice(0, 60);
@@ -5172,6 +5173,32 @@ function qzDetenerProgresoWallet(completado) {
 }
 
 let _qzCongelando = false;
+// (2026-12-28) Recalcula todos los meses ya congelados, uno tras otro (cada uno es una llamada aparte, así ninguno se corta por tiempo).
+async function qzRecalcularTodosUI_() {
+  if (_qzCongelando) { showToast('⏳ Ya se está calculando, espera a que termine', 'info'); return; }
+  let meses;
+  try { const r = await (await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'qzMesesCongelados' }) })).json(); if (!r.ok) throw new Error(r.error || 'Error'); meses = r.meses || []; }
+  catch (e) { showToast('❌ ' + e.message, 'error'); return; }
+  if (!meses.length) { showToast('No hay meses congelados todavía', 'info'); return; }
+  if (!await nxConfirmar_('🔁 Recalcular ' + meses.length + ' meses\n' + meses.join(' · ') + '\n\nCada mes se vuelve a calcular con los datos y porcentajes de hoy y reemplaza lo guardado. Lo que ya le pagaste a cada ejecutiva queda registrado; si el nuevo cálculo da distinto, verás la diferencia. Tarda cerca de un minuto por mes: no cierres Nexus.', { botonSi: 'Recalcular todos' })) return;
+  _qzCongelando = true;
+  const b = document.getElementById('qzBtnRecalcularTodos'), hechos = [];
+  const txt = t => { const x = document.getElementById('qzBtnRecalcularTodos'); if (x) { x.textContent = t; x.disabled = !!t && t[0] === '⏳'; } };
+  try {
+    for (let i = 0; i < meses.length; i++) {
+      txt('⏳ ' + (i + 1) + ' de ' + meses.length + ' · ' + meses[i]);
+      const r = await (await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'qzCongelarWalletMes', mes: meses[i], forzar: true }) })).json();
+      if (!r.ok) throw new Error(meses[i] + ': ' + (r.error || 'error'));
+      hechos.push(meses[i]);
+    }
+    showToast('✅ Recalculados ' + hechos.length + ' meses', 'success');
+  } catch (e) {
+    showToast('❌ Se detuvo en ' + e.message + (hechos.length ? ' · ya quedaron: ' + hechos.join(', ') : ''), 'error');
+  } finally {
+    _qzCongelando = false; txt('🔁 Recalcular todos');
+    try { await qzCargarWallet(); } catch (e) {}
+  }
+}
 async function qzCongelarWalletMesUI(forzar) {
   if (_qzCongelando) { showToast('⏳ Ya se está calculando, espera a que termine', 'info'); return; }
   _qzCongelando = true;
@@ -5244,7 +5271,7 @@ function qzwEstFactura_(f) {
   const com = cbwCom_(f) != null;
   if (f.liq) return { r: 4, k: 'pagada', t: 'Pagada ' + ppFechaCorta_(f.liq.fecha), c: '#22d3ee', i: '💵' };
   if (f.est === 'GANADA') return { r: 3, k: com ? 'por pagarte' : 'cobrada', t: com ? 'Cobrada · por pagarte' : 'Cobrada', c: '#10b981', i: '✅' };
-  if (f.est === 'POR_GANAR') return { r: 2, k: 'por cobrar', t: f.cod === 'EN_GRACIA' ? (com ? 'Vencida · comisiona hasta ' + ppFechaCorta_(f.limite) : 'Vencida el ' + ppFechaCorta_(f.vence)) : 'Por cobrar · vence ' + ppFechaCorta_(f.vence), c: '#f59e0b', i: '⏳' };
+  if (f.est === 'POR_GANAR') return { r: 2, k: 'por cobrar', t: f.cod === 'SUPUESTO_ORION' ? 'Por cobrar · se da por pagada el ' + ppFechaCorta_(f.pago) : f.cod === 'EN_GRACIA' ? (com ? 'Vencida · comisiona hasta ' + ppFechaCorta_(f.limite) : 'Vencida el ' + ppFechaCorta_(f.vence)) : 'Por cobrar · vence ' + ppFechaCorta_(f.vence), c: '#f59e0b', i: '⏳' };
   if (f.est === 'PERDIDA') return com ? { r: 0, k: 'fuera de plazo', t: f.cobro === 'SI' ? (f.pago && f.dias != null && f.gracia != null && f.dias - f.gracia > 0 ? 'Pagó tarde · ' + (f.dias - f.gracia) + (f.dias - f.gracia === 1 ? ' día fuera' : ' días fuera') : 'Pagó tarde · no comisiona') : 'Fuera de plazo · no comisiona', c: '#ef4444', i: '⚠️' }
     : { r: 0, k: 'fuera de plazo', t: f.cobro === 'SI' ? 'Cobrada tarde' : 'Vencida', c: '#9ca3af', i: '⚠️' };
   return { r: 1, k: 'por confirmar', t: 'Por confirmar', c: '#9ca3af', i: '❔' };
@@ -5331,7 +5358,8 @@ function qzwFacCobroHTML_(f) {
   const exc = lim && pagoTxt ? Math.max(0, qzwDias_(lim, pagoTxt)) : lim && !pagado ? Math.max(0, qzwDias_(lim, hoy)) : 0;
   const dPago = qzwDias_(f.emision, fin);
   let res, col;
-  if (f.est === 'GANADA') { res = f.cod === 'COBRADA_GRACIA' ? 'Comisiona · pagó dentro de la gracia' : 'Comisiona · pagó a tiempo'; col = f.cod === 'COBRADA_GRACIA' ? '#fbbf24' : '#10b981'; }
+  if (f.cod === 'SUPUESTO_ORION') { res = (f.est === 'GANADA' ? 'Comisiona · se da por pagada el ' : 'Por cobrar · se dará por pagada el ') + F(f.pago) + ' (Orion, 30 días)'; col = f.est === 'GANADA' ? '#10b981' : '#60a5fa'; }
+  else if (f.est === 'GANADA') { res = f.cod === 'COBRADA_GRACIA' ? 'Comisiona · pagó dentro de la gracia' : 'Comisiona · pagó a tiempo'; col = f.cod === 'COBRADA_GRACIA' ? '#fbbf24' : '#10b981'; }
   else if (f.est === 'PERDIDA') { res = pagado ? 'No comisiona · ' + (exc ? D(exc) + ' después de la gracia' : 'pagó fuera de plazo') : 'No comisiona · venció el ' + F(lim) + ' y no ha pagado'; col = '#ef4444'; }
   else if (f.est === 'POR_GANAR') { res = 'Por cobrar · comisiona si paga hasta el ' + F(lim); col = '#60a5fa'; }
   else { res = 'Por confirmar · ' + (plazo == null && !f.vence ? 'falta el plazo de este cliente' : !pagoTxt && f.cobro === 'SI' ? 'falta la fecha de pago' : 'falta un dato'); col = '#9ca3af'; }
@@ -6631,7 +6659,10 @@ function qzPintarComisionesPanel() {
     '<div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin-bottom:16px">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px">' +
         '<div style="font-size:10.5px;color:var(--accent);font-weight:800;letter-spacing:.4px">COMISIONES POR TIPO · SOLO ADMIN</div>' +
+        '<span style="display:flex;gap:6px">' +
         '<button id="qzBtnRecalcularArriba" onclick="qzCongelarWalletMesUI(false)" style="background:var(--accent);border:1px solid var(--accent);border-radius:7px;color:#1a1a1a;font-weight:800;font-size:11.5px;padding:7px 13px;cursor:pointer">🔄 Recalcular</button>' +
+        '<button id="qzBtnRecalcularTodos" onclick="qzRecalcularTodosUI_()" title="Vuelve a calcular, uno tras otro, todos los meses ya congelados" style="background:none;border:1px solid var(--accent);border-radius:7px;color:var(--accent);font-weight:800;font-size:11.5px;padding:7px 13px;cursor:pointer">🔁 Recalcular todos</button>' +
+        '</span>' +
       '</div>' +
       '<select id="qzComEjecutivaSel" onchange="qzComEjecutivaSel=this.value;qzPintarComisionesPanel()" style="width:100%;background:var(--bg);border:1px solid var(--border);border-radius:7px;color:var(--text);padding:7px 8px;font-size:12px;font-family:inherit;margin-bottom:10px">' + opcionesSelect + '</select>' +
       '<div style="display:grid;grid-template-columns:repeat(' + (conProd ? 'auto-fit,minmax(130px,1fr)' : '3,1fr') + ');gap:10px">' + cajas + '</div>' +
