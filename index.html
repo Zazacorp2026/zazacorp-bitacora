@@ -2189,9 +2189,10 @@ function cbwLiq_(d) {
   const TD = PP_TD, MO = ';text-align:right;font-family:\'DM Mono\',monospace', nom = ej.charAt(0) + ej.slice(1).toLowerCase(), previos = lista.filter(x => x.previo), nuevos = lista.filter(x => !x.previo);
   let h = '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px"><div style="flex:1;min-width:240px"><div style="font-size:15px;font-weight:800">Liquidación de ' + esc(nom) + '</div><div style="font-size:12px;color:var(--muted)">Cuánto se le debe por mes y qué ya se le pagó.</div></div>' +
     (ejs.length > 1 ? '<select aria-label="Ejecutiva" onchange="_cbw.ej=this.value;_cbw.masa=null;cbwPintar_()" style="' + PP_INP + '">' + ejs.map(e => '<option' + (e === ej ? ' selected' : '') + '>' + esc(e) + '</option>').join('') + '</select>' : '') +
-    (!qzEsAdmin() ? '' : '<input type="file" id="cbwMasaFile" accept=".xlsx,.xls,.csv" style="display:none" onchange="cbwMasaLeer_(event)"><button onclick="document.getElementById(\'cbwMasaFile\').click()" style="' + PP_BTN + '"' + (_cbw.leyendo ? ' disabled' : '') + '>' + (_cbw.leyendo ? '⏳ Revisando…' : '⬆ Subir lo ya pagado') + '</button>') +
+    (!qzEsAdmin() ? '' : '<input type="file" id="cbwMasaFile" accept=".xlsx,.xls,.csv" style="display:none" onchange="cbwMasaLeer_(event)"><button onclick="document.getElementById(\'cbwMasaFile\').click()" style="' + PP_BTN + '"' + (_cbw.leyendo ? ' disabled' : '') + '>' + (_cbw.leyendo ? '⏳ Revisando…' : '⬆ Subir lo ya pagado') + '</button><button onclick="cbwAbonoNuevo_(\'' + esc(ej) + '\')" style="' + PP_BTN + '">💰 Registrar abonos</button>') +
     '<button id="cbwLiqXls" onclick="cbwLiqExcel_()" style="' + PP_BTN_PRI + '">⬇ Excel para contabilidad</button></div>';
   h += cbwMasaHtml_(m2);
+  h += cbwAbonosHtml_(d, ej, m2);
   if (!d.corte) h += '<div style="' + PP_CARD + ';color:var(--muted)">Falta el reporte de cobros: súbelo en Configuración/Otros → Plazos y cobros.</div>';
   h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px">' + (previos.length ? ppKpi_('Enero a julio', m2(sum('debe', previos)), 'sin marcar como pagado', 'var(--accent)') : '') + ppKpi_('Por pagar', m2(sum('debe', nuevos)), 'clientes que pagaron a tiempo', 'var(--accent)') + ppKpi_('Ya pagado a ' + esc(nom), m2(sum('pag') + pagAntes), 'registrado en Nexus', '#10b981') +
     (lista.some(x => x.pag > 0 && x.debe > 0.004) ? ppKpi_('Falta de abonos', m2(lista.filter(x => x.pag > 0 && x.debe > 0).reduce((a, x) => a + x.debe, 0)), (k => k + (k === 1 ? ' mes' : ' meses') + ' con pago parcial')(lista.filter(x => x.pag > 0 && x.debe > 0.004).length), '#fbbf24') : '') +
@@ -2212,6 +2213,43 @@ function cbwLiq_(d) {
     (antes.length ? '<tr><td style="' + TD + ';white-space:normal">Pagadas a ' + esc(nom) + ' antes de que correspondiera<div style="font-size:11px;color:var(--muted)">' + antes.map(num).slice(0, 12).join(', ') + (antes.length > 12 ? '…' : '') + '</div></td><td style="' + TD + MO + '">' + antes.length + '</td><td colspan="3" style="' + TD + '"></td><td style="' + TD + MO + '">' + m2(pagAntes) + '</td><td colspan="2" style="' + TD + '"></td></tr>' : '') +
     '<tr>' + ['Total', lista.reduce((a, x) => a + x.filas.length, 0) + antes.length, m2(sum('alq')), m2(sum('prod')), m2(sum('com')), m2(sum('pag') + pagAntes), m2(sum('debe')), ''].map((v, i) => '<td style="' + TD + (i ? MO : '') + ';font-weight:800">' + v + '</td>').join('') + '</tr></tbody></table></div>';
   return h;
+}
+// (2026-12-28) Abonos: pagos sin factura. El servidor los aplica en vivo a lo más antiguo; aquí solo se listan.
+function cbwAbonosHtml_(d, ej, m2) {
+  const ab = d.abonos || [], r = d.resumenAbonos;
+  if (!ab.length) return '';
+  const meses = o => Object.keys(o || {}).sort().map(m => cbwMesTxt_(m).replace(/ 20\d\d$/, '') + ' ' + m2(o[m])).join(' · ') || '—';
+  const por = {}; ((r && r.porAbono) || []).forEach(x => { por[x.id] = x; });
+  return '<div style="' + PP_CARD + ';margin-bottom:14px"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;margin-bottom:8px"><b style="font-size:13px">💰 Abonos a ' + esc(ej.charAt(0) + ej.slice(1).toLowerCase()) + '</b>' +
+    '<span style="font-size:11.5px;color:var(--muted)">Se aplican solos a lo más antiguo (mes en que pagó el cliente). Si aparece comisión nueva en un mes ya cubierto, se reparten de nuevo y lo pendiente sigue siendo lo más reciente.</span></div>' +
+    '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr>' + ['Fecha', 'Monto', 'Nota', 'Cubre', ''].map((c, i) => '<th style="' + PP_TH + (i === 1 ? ';text-align:right' : '') + '">' + c + '</th>').join('') + '</tr></thead><tbody>' +
+    ab.map(a => { const x = por[a.id] || {}; return '<tr><td style="' + PP_TD + '">' + ppFechaCorta_(a.fecha) + '</td><td style="' + PP_TD + ';text-align:right;font-family:\'DM Mono\',monospace">' + m2(a.monto) + '</td><td style="' + PP_TD + ';white-space:normal;color:var(--muted)">' + esc(a.nota || '') + '</td><td style="' + PP_TD + ';white-space:normal;font-size:11.5px">' + meses(x.aplicado) + (x.sobra >= 0.01 ? ' · <span style="color:#fbbf24">adelantado ' + m2(x.sobra) + '</span>' : '') + '</td><td style="' + PP_TD + ';text-align:right">' + (qzEsAdmin() ? '<button onclick="cbwAbonoQuitar_(\'' + esc(ej) + '\',\'' + esc(a.id) + '\',\'' + esc(ppFechaCorta_(a.fecha) + ' · ' + m2(a.monto)) + '\')" style="' + PP_BTN + ';padding:3px 8px;font-size:11px">Anular</button>' : '') + '</td></tr>'; }).join('') +
+    '<tr><td style="' + PP_TD + ';font-weight:800">Total</td><td style="' + PP_TD + ';text-align:right;font-weight:800;font-family:\'DM Mono\',monospace">' + m2(r ? r.abonado : 0) + '</td><td colspan="3" style="' + PP_TD + ';font-size:11.5px;color:var(--muted)">' + (r && r.sobra >= 0.01 ? '<span style="color:#fbbf24">Abonado de más (adelanto): ' + m2(r.sobra) + ' · se aplicará cuando gane más</span>' : 'Todo aplicado a comisión ya ganada') + '</td></tr></tbody></table></div></div>';
+}
+async function cbwAbonoNuevo_(ej) {
+  const hoy = nxHoyISO_(), N = 6;
+  const filaH = i => '<div style="display:grid;grid-template-columns:1.1fr .9fr 1.2fr;gap:6px"><input data-campo="f' + i + '" type="date" max="' + hoy + '" aria-label="Fecha ' + (i + 1) + '" style="' + NX_DLG_INP + '"><input data-campo="m' + i + '" type="number" step="0.01" min="0" placeholder="Monto" aria-label="Monto ' + (i + 1) + '" style="' + NX_DLG_INP + '"><input data-campo="n' + i + '" placeholder="Nota (opcional)" aria-label="Nota ' + (i + 1) + '" style="' + NX_DLG_INP + '"></div>';
+  const leer = x => [...Array(N).keys()].map(i => ({ fecha: x['f' + i], monto: x['m' + i], nota: x['n' + i] })).filter(a => a.fecha || a.monto);
+  const r = await nxDialogo_({ titulo: '💰 Registrar abonos', subtitulo: 'Pagos a ' + ej + ' sin saber a qué facturas corresponden. Se aplican solos a lo más antiguo.', botonSi: 'Ver cómo queda',
+    cuerpo: '<div style="font-size:11px;font-weight:800;color:var(--muted);letter-spacing:.04em">FECHA · MONTO · NOTA (deja vacías las filas que no uses)</div>' + [...Array(N).keys()].map(filaH).join(''),
+    validar: x => { const l = leer(x); if (!l.length) return 'Escribe al menos un abono'; for (const a of l) { if (!a.fecha) return 'Falta la fecha de un abono'; if (a.fecha > hoy) return 'Una fecha es futura'; if (!(Number(a.monto) > 0)) return 'Falta el monto de un abono'; } return ''; } });
+  if (!r) return;
+  const abonos = leer(r).map(a => { const [y, mo, d] = a.fecha.split('-'); return { fecha: d + '/' + mo + '/' + y, monto: Number(a.monto), nota: a.nota }; });
+  let v; try { v = await cfgPost_({ action: 'cbAbonos', ejecutiva: ej, abonos }); } catch (e) { showToast('❌ ' + e.message, 'error'); return; }
+  const m2 = n => '$' + cbwR2_(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const txt = v.vista.map(x => ppFechaCorta_(x.fecha) + ' · ' + m2(x.monto) + ' → ' + (Object.keys(x.aplicado).sort().map(m => cbwMesTxt_(m)).join(', ') || 'nada') + (x.sobra >= 0.01 ? ' (adelanto ' + m2(x.sobra) + ')' : '')).join('\n');
+  if (!await nxConfirmar_('💰 Así quedan los abonos\n' + txt + '\n\nSe le debía: ' + m2(v.antes) + '\nQueda por pagar: ' + m2(v.despues) + (v.sobra >= 0.01 ? '\nAbonado de más (adelanto): ' + m2(v.sobra) : ''), { botonSi: 'Guardar abonos' })) return;
+  const pin = await cfgPedirPin_('Registrar ' + abonos.length + (abonos.length === 1 ? ' abono' : ' abonos') + ' a ' + ej);
+  if (!pin) return;
+  try { await cfgPost_({ action: 'cbAbonos', ejecutiva: ej, abonos, confirmar: true, pin }); showToast('✅ Abonos guardados', 'success'); await cbwCargar_(true); }
+  catch (e) { showToast('❌ ' + e.message, 'error'); }
+}
+async function cbwAbonoQuitar_(ej, id, txt) {
+  if (!await nxConfirmar_('Anular el abono del ' + txt + '\nLos demás abonos se vuelven a repartir solos.', { botonSi: 'Anular', peligro: true })) return;
+  const pin = await cfgPedirPin_('Anular el abono del ' + txt);
+  if (!pin) return;
+  try { await cfgPost_({ action: 'cbAbonos', ejecutiva: ej, quitar: id, pin }); showToast('✅ Abono anulado', 'success'); await cbwCargar_(true); }
+  catch (e) { showToast('❌ ' + e.message, 'error'); }
 }
 // ── Listado de contabilidad con lo ya pagado (Excel o CSV): se lee aquí y el servidor lo revisa antes de guardar ──
 function cbwMesDe_(v) {
