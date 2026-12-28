@@ -5174,26 +5174,41 @@ function qzDetenerProgresoWallet(completado) {
 
 let _qzCongelando = false;
 // (2026-12-28) Recalcula todos los meses ya congelados, uno tras otro (cada uno es una llamada aparte, así ninguno se corta por tiempo).
+// Si una llamada falla (ej. "Failed to fetch"), reintenta 2 veces con pausa; si igual falla, guarda dónde quedó y el
+// siguiente clic ofrece continuar desde ese mes, con la lista original (así no se salta un mes que haya quedado a medias).
+let _qzRecPend = null;
 async function qzRecalcularTodosUI_() {
   if (_qzCongelando) { showToast('⏳ Ya se está calculando, espera a que termine', 'info'); return; }
+  const post = async b => { const r = await fetch(API_URL, { method: 'POST', body: JSON.stringify(b) }); return r.json(); };
   let meses;
-  try { const r = await (await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'qzMesesCongelados' }) })).json(); if (!r.ok) throw new Error(r.error || 'Error'); meses = r.meses || []; }
-  catch (e) { showToast('❌ ' + e.message, 'error'); return; }
-  if (!meses.length) { showToast('No hay meses congelados todavía', 'info'); return; }
-  if (!await nxConfirmar_('🔁 Recalcular ' + meses.length + ' meses\n' + meses.join(' · ') + '\n\nCada mes se vuelve a calcular con los datos y porcentajes de hoy y reemplaza lo guardado. Lo que ya le pagaste a cada ejecutiva queda registrado; si el nuevo cálculo da distinto, verás la diferencia. Tarda cerca de un minuto por mes: no cierres Nexus.', { botonSi: 'Recalcular todos' })) return;
+  if (_qzRecPend && _qzRecPend.length && await nxConfirmar_('🔁 Continuar donde se detuvo\nFaltan ' + _qzRecPend.length + ' meses: ' + _qzRecPend.join(' · '), { botonSi: 'Continuar' })) meses = _qzRecPend.slice();
+  else {
+    try { const r = await post({ action: 'qzMesesCongelados' }); if (!r.ok) throw new Error(r.error || 'Error'); meses = r.meses || []; }
+    catch (e) { showToast('❌ ' + e.message, 'error'); return; }
+    if (!meses.length) { showToast('No hay meses congelados todavía', 'info'); return; }
+    if (!await nxConfirmar_('🔁 Recalcular ' + meses.length + ' meses\n' + meses.join(' · ') + '\n\nCada mes se vuelve a calcular con los datos y porcentajes de hoy y reemplaza lo guardado. Lo que ya le pagaste a cada ejecutiva queda registrado; si el nuevo cálculo da distinto, verás la diferencia. Tarda cerca de un minuto por mes: no cierres Nexus.', { botonSi: 'Recalcular todos' })) return;
+  }
   _qzCongelando = true;
-  const b = document.getElementById('qzBtnRecalcularTodos'), hechos = [];
+  const hechos = [];
   const txt = t => { const x = document.getElementById('qzBtnRecalcularTodos'); if (x) { x.textContent = t; x.disabled = !!t && t[0] === '⏳'; } };
+  const espera = ms => new Promise(r => setTimeout(r, ms));
   try {
     for (let i = 0; i < meses.length; i++) {
-      txt('⏳ ' + (i + 1) + ' de ' + meses.length + ' · ' + meses[i]);
-      const r = await (await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'qzCongelarWalletMes', mes: meses[i], forzar: true }) })).json();
-      if (!r.ok) throw new Error(meses[i] + ': ' + (r.error || 'error'));
+      let r = null, ultimo = null;
+      for (let intento = 1; intento <= 3 && !r; intento++) {
+        txt('⏳ ' + (i + 1) + ' de ' + meses.length + ' · ' + meses[i] + (intento > 1 ? ' · reintento ' + (intento - 1) : ''));
+        try { r = await post({ action: 'qzCongelarWalletMes', mes: meses[i], forzar: true }); if (!r.ok) { ultimo = new Error(r.error || 'error'); r = null; } }
+        catch (e) { ultimo = e; }
+        if (!r && intento < 3) await espera(intento * 8000);
+      }
+      if (!r) { _qzRecPend = meses.slice(i); throw new Error(meses[i] + ' (' + (ultimo && ultimo.message || 'error') + ')'); }
       hechos.push(meses[i]);
+      await espera(1500);
     }
+    _qzRecPend = null;
     showToast('✅ Recalculados ' + hechos.length + ' meses', 'success');
   } catch (e) {
-    showToast('❌ Se detuvo en ' + e.message + (hechos.length ? ' · ya quedaron: ' + hechos.join(', ') : ''), 'error');
+    showToast('❌ Se detuvo en ' + e.message + (hechos.length ? ' · ya quedaron: ' + hechos.join(', ') : '') + ' · vuelve a tocar "Recalcular todos" para continuar', 'error');
   } finally {
     _qzCongelando = false; txt('🔁 Recalcular todos');
     try { await qzCargarWallet(); } catch (e) {}
