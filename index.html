@@ -2339,7 +2339,7 @@ function nxDialogo_(o) {
     let ov = document.getElementById('nxDlg'); if (ov) ov.remove();
     ov = document.createElement('div'); ov.id = 'nxDlg';
     ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:20000;display:flex;align-items:center;justify-content:center;padding:16px';
-    ov.innerHTML = '<div role="dialog" aria-modal="true" style="background:var(--surface2);border:1px solid var(--border);border-radius:14px;width:440px;max-width:100%;box-shadow:0 20px 60px rgba(0,0,0,.6);overflow:hidden">' +
+    ov.innerHTML = '<div role="dialog" aria-modal="true" style="background:var(--surface2);border:1px solid var(--border);border-radius:14px;width:' + (o.ancho || 440) + 'px;max-width:100%;box-shadow:0 20px 60px rgba(0,0,0,.6);overflow:hidden">' +
       '<div style="padding:16px 18px 12px;border-bottom:1px solid var(--border);display:flex;gap:10px;align-items:flex-start"><div style="flex:1"><div style="font-weight:800;font-size:15px">' + o.titulo + '</div>' + (o.subtitulo ? '<div style="font-size:12px;color:var(--muted);margin-top:3px">' + o.subtitulo + '</div>' : '') + '</div>' +
       '<button data-x="no" aria-label="Cerrar" style="background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;line-height:1">✕</button></div>' +
       '<div style="padding:14px 18px;display:flex;flex-direction:column;gap:12px">' + o.cuerpo + '<div id="nxDlgErr" style="display:none;font-size:12px;color:#f87171"></div></div>' +
@@ -5473,19 +5473,47 @@ function qzwResumenHTML_(id, estimado, grande) {
   const ks = _qzwReal[id], oc = _qzwEst.oculto && _qzwEst.clave === qzwEstClave_();
   const t = ks && !oc ? qzwRealCalc_(ks) : null, cargando = ks && !oc && !t, sin = !t || !t.n;
   const v = (n, col) => cargando ? ['…', 'var(--muted)'] : sin ? ['—', 'var(--muted)'] : [qzwResM_(n), n > 0.004 ? col : 'var(--muted)'];
-  const c = (lab, x) => qzwResCelda_(lab, x[0], x[1], grande);
+  const c = (lab, x, est, n) => qzwClicEstado_(qzwResCelda_(lab, x[0], x[1], grande), id, est, t && Math.abs(n || 0) > 0.004);
   return '<div style="' + QZW_RES_COLS + '">' + qzwResCelda_('Estimado', qzwResM_(estimado), 'var(--accent)', grande) +
-    c('Real', v(t && t.real, '#10b981')) + c('Por cobrar', v(t && t.porCobrar, '#60a5fa')) + c('No se paga', v(t && t.noPaga, '#ef4444')) + c('Por confirmar', v(t && t.confirmar, 'var(--text)')) + '</div>';
+    c('Real', v(t && t.real, '#10b981'), 'GANADA', t && t.real) + c('Por cobrar', v(t && t.porCobrar, '#60a5fa'), 'POR_GANAR', t && t.porCobrar) + c('No se paga', v(t && t.noPaga, '#ef4444'), 'PERDIDA', t && t.noPaga) + c('Por confirmar', v(t && t.confirmar, 'var(--text)'), 'CONFIRMAR', t && t.confirmar) + '</div>';
 }
 const QZW_FAC_CARD = 'background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-top:10px';
+// (2026-12-28) Tocar Real / Por cobrar / No se paga / Por confirmar abre la lista de facturas de ese estado.
+function qzwClicEstado_(h, id, est, activo) {
+  if (!activo) return h;
+  return '<div role="button" tabindex="0" title="Ver las facturas" onclick="event.stopPropagation();qzwListaEstado_(\'' + id + '\',\'' + est + '\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();event.stopPropagation();qzwListaEstado_(\'' + id + '\',\'' + est + '\')}" style="cursor:pointer;border-radius:8px;min-width:0" onmouseover="this.style.outline=\'1px solid var(--border)\'" onmouseout="this.style.outline=\'\'">' + h + '</div>';
+}
+function qzwListaEstado_(id, est) {
+  const ks = _qzwReal[id]; if (!ks || !_qzwEst.mapa) return;
+  const vistas = new Set(), l = [];
+  ks.forEach(k => (_qzwEst.mapa[k] || []).forEach(f => {
+    const u = f.factura + '|' + f.ej; if (vistas.has(u)) return; vistas.add(u);
+    if (cbwCom_(f) == null) return;
+    const e = ['GANADA', 'POR_GANAR', 'PERDIDA'].includes(f.est) ? f.est : 'CONFIRMAR';
+    if (e === est) l.push(f);
+  }));
+  l.sort((a, b) => Math.abs(cbwCom_(b)) - Math.abs(cbwCom_(a)));
+  const M = n => (n < -0.004 ? '−$' : '$') + Math.abs(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const tit = { PERDIDA: '🚫 No se paga', POR_GANAR: '⏳ Por cobrar', CONFIRMAR: '❓ Por confirmar', GANADA: '✅ Real (cobradas a tiempo)' }[est];
+  const sub = { PERDIDA: 'El cliente pagó después del límite (plazo + gracia) o aún no paga y ya pasó el límite. Esta comisión no se paga.', POR_GANAR: 'Todavía a tiempo: comisiona si el cliente paga antes del límite.', CONFIRMAR: 'Falta un dato (fecha de pago, plazo…) para saber si comisiona.', GANADA: 'El cliente pagó dentro del límite.' }[est];
+  const th = 'padding:6px;font-size:9.5px;font-weight:800;color:var(--muted);text-transform:uppercase;border-bottom:1px solid var(--border);text-align:left', td = 'padding:7px 6px;border-top:1px solid var(--border);font-size:12px;vertical-align:top';
+  const num = f => esc(String(f.factura).replace(/^\d{3}-\d{3}-0*/, ''));
+  const tot = l.reduce((a, f) => a + Number(cbwCom_(f) || 0), 0);
+  const cuerpo = '<div style="font-size:12px;color:var(--muted)">' + sub + '</div><div style="max-height:55vh;overflow:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="' + th + '">Factura</th><th style="' + th + '">Cliente / marca</th><th style="' + th + '">Motivo</th><th style="' + th + ';text-align:right">Comisión</th></tr></thead><tbody>' +
+    l.map(f => { const e = qzwEstFactura_(f); return '<tr><td style="' + td + ';font-family:\'DM Mono\',monospace">' + num(f) + '</td><td style="' + td + '"><b>' + esc(f.cliente || '—') + '</b><div style="color:var(--muted);font-size:11px">' + esc(f.marcas || '') + '</div></td><td style="' + td + ';color:' + e.c + '">' + esc(e.t) + (f.limite ? '<div style="color:var(--muted);font-size:11px">límite ' + ppFechaCorta_(f.limite) + (f.pago ? ' · pagó ' + ppFechaCorta_(f.pago) : '') + '</div>' : '') + '</td><td style="' + td + ';text-align:right;font-family:\'DM Mono\',monospace;font-weight:800">' + M(cbwCom_(f)) + '</td></tr>'; }).join('') +
+    '<tr><td colspan="3" style="' + td + ';font-weight:800">Total · ' + l.length + (l.length === 1 ? ' factura' : ' facturas') + '</td><td style="' + td + ';text-align:right;font-family:\'DM Mono\',monospace;font-weight:900">' + M(tot) + '</td></tr></tbody></table></div>';
+  nxDialogo_({ titulo: tit, subtitulo: l.length + (l.length === 1 ? ' factura' : ' facturas'), cuerpo, botonSi: 'Cerrar', ancho: 760 });
+}
 // (2026-12-28) Estimado − No se paga − Por confirmar − Por cobrar = Real, debajo de "Lo facturado en el mes".
 function qzwPasosRealHTML_(id, est) {
   const ks = _qzwReal[id], oc = _qzwEst.oculto && _qzwEst.clave === qzwEstClave_(), t = ks && !oc ? qzwRealCalc_(ks) : null;
   const M = n => (n < -0.004 ? '−$' : '$') + Math.abs(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const caja = (lab, v, col, bg) => '<div style="background:' + (bg || 'var(--bg)') + ';border:1px solid var(--border);border-radius:9px;padding:9px 8px;text-align:center;min-width:0"><div style="font-size:9.5px;font-weight:800;letter-spacing:.04em;color:var(--muted);text-transform:uppercase">' + lab + '</div><div style="font-family:\'DM Mono\',monospace;font-size:14px;font-weight:800;color:' + col + ';margin-top:3px">' + v + '</div></div>';
   const x = n => t ? M(n) : '…';
+  const K = (h, e, n) => qzwClicEstado_(h, id, e, t && Math.abs(n || 0) > 0.004);
   return '<div style="margin-top:12px;border-top:1px dashed var(--border);padding-top:10px"><div style="font-size:12px;font-weight:900;margin-bottom:8px">DE LA COMISIÓN ESTIMADA A LO REAL</div>' +
-    '<div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px">' + caja('Estimada', M(est), 'var(--accent)') + caja('− No se paga', x(t && t.noPaga), '#ef4444') + caja('− Por confirmar', x(t && t.confirmar), 'var(--text)') + caja('− Por cobrar', x(t && t.porCobrar), '#60a5fa') + caja('= Real', x(t && t.real), '#10b981', 'rgba(16,185,129,.10)') + '</div>' +
+    '<div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px">' + caja('Estimada', M(est), 'var(--accent)') + K(caja('− No se paga', x(t && t.noPaga), '#ef4444'), 'PERDIDA', t && t.noPaga) + K(caja('− Por confirmar', x(t && t.confirmar), 'var(--text)'), 'CONFIRMAR', t && t.confirmar) + K(caja('− Por cobrar', x(t && t.porCobrar), '#60a5fa'), 'POR_GANAR', t && t.porCobrar) + K(caja('= Real', x(t && t.real), '#10b981', 'rgba(16,185,129,.10)'), 'GANADA', t && t.real) + '</div>' +
+    (t ? '<div style="font-size:11px;color:var(--muted);margin-top:4px">👆 Toca un recuadro para ver sus facturas.</div>' : '') +
     (t ? '<div style="font-size:11px;color:var(--muted);margin-top:6px;font-family:\'DM Mono\',monospace">' + M(est) + ' − ' + M(t.noPaga) + ' − (' + M(t.confirmar) + ') − ' + M(t.porCobrar) + ' = ' + M(t.real) + (Math.abs(est - t.noPaga - t.confirmar - t.porCobrar - t.real) > 0.02 ? ' · la diferencia es por redondeo o comisiones sin factura' : '') + '</div>' : '<div style="font-size:11px;color:var(--muted);margin-top:6px">⏳ Leyendo el estado de cobro…</div>') + '</div>';
 }
 function qzwEstadoRefrescar_() {
