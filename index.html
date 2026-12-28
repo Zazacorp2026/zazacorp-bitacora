@@ -5496,13 +5496,44 @@ function qzwListaEstado_(id, est) {
   const M = n => (n < -0.004 ? '−$' : '$') + Math.abs(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const tit = { PERDIDA: '🚫 No se paga', POR_GANAR: '⏳ Por cobrar', CONFIRMAR: '❓ Por confirmar', GANADA: '✅ Real (cobradas a tiempo)' }[est];
   const sub = { PERDIDA: 'El cliente pagó después del límite (plazo + gracia) o aún no paga y ya pasó el límite. Esta comisión no se paga.', POR_GANAR: 'Todavía a tiempo: comisiona si el cliente paga antes del límite.', CONFIRMAR: 'Falta un dato (fecha de pago, plazo…) para saber si comisiona.', GANADA: 'El cliente pagó dentro del límite.' }[est];
-  const th = 'padding:6px;font-size:9.5px;font-weight:800;color:var(--muted);text-transform:uppercase;border-bottom:1px solid var(--border);text-align:left', td = 'padding:7px 6px;border-top:1px solid var(--border);font-size:12px;vertical-align:top';
+  // (2026-12-28) Columnas de fechas: límite de pago (plazo), límite + gracia, pago real, días fuera y motivo.
+  const th = 'padding:6px;font-size:9.5px;font-weight:800;color:var(--muted);text-transform:uppercase;border-bottom:1px solid var(--border);text-align:left;vertical-align:bottom;line-height:1.25', td = 'padding:7px 6px;border-top:1px solid var(--border);font-size:12px;vertical-align:top';
   const num = f => esc(String(f.factura).replace(/^\d{3}-\d{3}-0*/, ''));
   const tot = l.reduce((a, f) => a + Number(cbwCom_(f) || 0), 0);
-  const cuerpo = '<div style="font-size:12px;color:var(--muted)">' + sub + '</div><div style="max-height:55vh;overflow:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="' + th + '">Factura</th><th style="' + th + '">Cliente / marca</th><th style="' + th + '">Motivo</th><th style="' + th + ';text-align:right">Comisión</th></tr></thead><tbody>' +
-    l.map(f => { const e = qzwEstFactura_(f); return '<tr><td style="' + td + ';font-family:\'DM Mono\',monospace">' + num(f) + '</td><td style="' + td + '"><b>' + esc(f.cliente || '—') + '</b><div style="color:var(--muted);font-size:11px">' + esc(f.marcas || '') + '</div></td><td style="' + td + ';color:' + e.c + '">' + esc(e.t) + (f.limite ? '<div style="color:var(--muted);font-size:11px">límite ' + ppFechaCorta_(f.limite) + (f.pago ? ' · pagó ' + ppFechaCorta_(f.pago) : '') + '</div>' : '') + '</td><td style="' + td + ';text-align:right;font-family:\'DM Mono\',monospace;font-weight:800">' + M(cbwCom_(f)) + '</td></tr>'; }).join('') +
-    '<tr><td colspan="3" style="' + td + ';font-weight:800">Total · ' + l.length + (l.length === 1 ? ' factura' : ' facturas') + '</td><td style="' + td + ';text-align:right;font-family:\'DM Mono\',monospace;font-weight:900">' + M(tot) + '</td></tr></tbody></table></div>';
-  nxDialogo_({ titulo: tit, subtitulo: l.length + (l.length === 1 ? ' factura' : ' facturas'), cuerpo, botonSi: 'Cerrar', ancho: 760 });
+  const hoy = _qzwEst.hoy || nxHoyISO_(), F = d => d ? ppFechaCorta_(d) : '—', D = n => n + (n === 1 ? ' día' : ' días');
+  const fechas = f => {
+    const g = f.gracia == null ? 0 : Number(f.gracia), plazo = f.plazo == null ? null : Number(f.plazo);
+    const vence = f.vence || (plazo != null && f.emision ? qzwSuma_(f.emision, plazo) : ''), lim = f.limite || (vence ? qzwSuma_(vence, g) : '');
+    const pago = f.pago || (f.entre ? f.entre[1] : ''), pagado = !!pago || f.cobro === 'SI';
+    const fuera = lim && pago ? Math.max(0, qzwDias_(lim, pago)) : lim && !pagado ? Math.max(0, qzwDias_(lim, hoy)) : null;
+    let mot, col = '#ef4444';
+    if (f.cod === 'SUPUESTO_ORION') { mot = 'Orion · se da por pagada a los 30 días'; col = f.est === 'GANADA' ? '#10b981' : '#60a5fa'; }
+    else if (f.est === 'PERDIDA') mot = !pagado ? 'Cliente no ha pagado' : pago ? 'Pagó tarde' : 'Pagó, pero falta la fecha de pago';
+    else if (f.est === 'GANADA') { mot = f.cod === 'COBRADA_GRACIA' ? 'Pagó dentro de la gracia' : 'Pagó a tiempo'; col = f.cod === 'COBRADA_GRACIA' ? '#fbbf24' : '#10b981'; }
+    else if (f.est === 'POR_GANAR') { mot = f.cod === 'EN_GRACIA' ? 'No ha pagado · está en la gracia' : 'No ha pagado · aún a tiempo'; col = '#60a5fa'; }
+    else { mot = plazo == null && !f.vence ? 'Falta el plazo de este cliente' : !pago && f.cobro === 'SI' ? 'Falta la fecha de pago' : 'Falta un dato'; col = '#9ca3af'; }
+    return { g, plazo, vence, lim, pago, pagado, fuera, mot, col };
+  };
+  const diasTxt = (f, x) => {
+    if (f.est === 'POR_GANAR' && x.lim) { const q = qzwDias_(hoy, x.lim); return '<span style="color:#60a5fa">' + (q >= 0 ? 'le quedan ' + D(q) : '—') + '</span>'; }
+    if (x.fuera == null) return '<span style="color:var(--muted)">—</span>';
+    if (!x.fuera) return '<span style="color:#10b981">0 · a tiempo</span>';
+    return '<b style="color:#ef4444">' + D(x.fuera) + '</b>' + (!x.pagado ? '<div style="color:var(--muted);font-size:10.5px">y contando</div>' : '');
+  };
+  const C = (t, al) => '<th style="' + th + (al ? ';text-align:' + al : '') + '">' + t + '</th>';
+  const cuerpo = '<div style="font-size:12px;color:var(--muted)">' + sub + '</div><div style="max-height:55vh;overflow:auto"><table style="width:100%;border-collapse:collapse;min-width:900px"><thead><tr>' +
+    C('Factura') + C('Cliente / marca') + C('Límite de pago<br><span style="font-weight:600;text-transform:none">(plazo)</span>') + C('Límite + gracia') + C('Pago real') + C('Días fuera de<br>plazo + gracia', 'right') + C('Motivo') + C('Comisión', 'right') + '</tr></thead><tbody>' +
+    l.map(f => { const x = fechas(f), mono = ';font-family:\'DM Mono\',monospace;white-space:nowrap';
+      return '<tr><td style="' + td + mono + '">' + num(f) + '</td>' +
+        '<td style="' + td + '"><b>' + esc(f.cliente || '—') + '</b><div style="color:var(--muted);font-size:11px">' + esc(f.marcas || '') + '</div></td>' +
+        '<td style="' + td + mono + '">' + F(x.vence) + (x.plazo != null ? '<div style="color:var(--muted);font-size:10.5px">' + D(x.plazo) + '</div>' : '') + '</td>' +
+        '<td style="' + td + mono + '">' + F(x.lim) + (x.lim ? '<div style="color:var(--muted);font-size:10.5px">+' + D(x.g) + ' de gracia</div>' : '') + '</td>' +
+        '<td style="' + td + mono + '">' + (x.pago ? F(x.pago) : '<span style="color:var(--muted)">' + (x.pagado ? 'sin fecha' : 'no ha pagado') + '</span>') + '</td>' +
+        '<td style="' + td + ';text-align:right;white-space:nowrap">' + diasTxt(f, x) + '</td>' +
+        '<td style="' + td + ';color:' + x.col + ';font-weight:700">' + esc(x.mot) + '</td>' +
+        '<td style="' + td + ';text-align:right;font-family:\'DM Mono\',monospace;font-weight:800">' + M(cbwCom_(f)) + '</td></tr>'; }).join('') +
+    '<tr><td colspan="7" style="' + td + ';font-weight:800">Total · ' + l.length + (l.length === 1 ? ' factura' : ' facturas') + '</td><td style="' + td + ';text-align:right;font-family:\'DM Mono\',monospace;font-weight:900">' + M(tot) + '</td></tr></tbody></table></div>';
+  nxDialogo_({ titulo: tit, subtitulo: l.length + (l.length === 1 ? ' factura' : ' facturas'), cuerpo, botonSi: 'Cerrar', ancho: 1080 });
 }
 // (2026-12-28) Estimado − No se paga − Por confirmar − Por cobrar = Real, debajo de "Lo facturado en el mes".
 function qzwPasosRealHTML_(id, est) {
