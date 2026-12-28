@@ -2440,7 +2440,7 @@ async function cbwLiqExcel_() {
   const b2 = document.getElementById('cbwLiqXls'); if (b2) { b2.disabled = false; b2.textContent = '⬇ Excel para contabilidad'; }
 }
 function cbIrSubir_() { if (!_cfg) _cfg = { sub: 'cobranza' }; else _cfg.sub = 'cobranza'; switchTab('config'); }
-async function cbwMarcar_(factura, quitar) {
+async function cbwMarcar_(factura, quitar, desde) {
   let fecha = '';
   if (!quitar) {
     // (2026-12-23) Calendario en vez de escribir la fecha a mano; no deja poner fechas futuras.
@@ -2454,7 +2454,10 @@ async function cbwMarcar_(factura, quitar) {
   }
   const pin = await cfgPedirPin_(quitar ? 'Quitar la marca de cobro' : 'Marcar cobrada el ' + fecha);
   if (!pin) return;
-  try { await cfgPost_({ action: 'cbMarcar', pin, factura, fecha, quitar: !!quitar }); showToast('✅ Guardado', 'success'); await cbwCargar_(true); }
+  try {
+    await cfgPost_({ action: 'cbMarcar', pin, factura, fecha, quitar: !!quitar }); showToast('✅ Guardado', 'success');
+    if (desde === 'wallet') { _cbw.data = null; await qzwEstadoCargar_(); } else await cbwCargar_(true); // desde el Wallet: refresca el estado ahí mismo
+  }
   catch (e) { showToast('❌ ' + e.message, 'error'); }
 }
 
@@ -5390,6 +5393,8 @@ function qzwFacCobroHTML_(f) {
     // (2026-12-23) Pagó pero sin fecha: no se puede saber si se pasó; no decir "0 · dentro del límite"
     (pagado && !pagoTxt ? caja('Días excedidos', '?', lim && hoy > lim ? 'falta la fecha: si pagó después del ' + F(lim) + ', no comisiona' : 'falta la fecha de pago', '#fbbf24')
       : caja('Días excedidos', exc ? D(exc) : '0', exc ? (pagado ? 'después de la gracia' : 'desde el límite, y aún no paga') : lim ? 'dentro del límite' : '—', exc ? '#ef4444' : '#10b981', !!exc)) + '</div>';
+  // (2026-12-28) Jorge pone la fecha de pago desde aquí mismo (igual que "Marcar cobrada" en Cobranza).
+  if (qzEsAdmin() && /^\d{3}-/.test(f.factura) && (f.manual || !f.pago)) h += '<div style="margin:2px 0 8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button onclick="event.stopPropagation();cbwMarcar_(\'' + esc(f.factura) + '\',' + (f.manual ? 'true' : 'false') + ',\'wallet\')" style="' + PP_BTN + ';padding:5px 11px;font-size:11.5px">' + (f.manual ? '✍ Quitar la fecha puesta a mano' : '📅 Poner fecha de pago') + '</button>' + (f.manual ? '<span style="font-size:11px;color:var(--muted)">Fecha puesta a mano: ' + esc(f.manual) + '</span>' : '<span style="font-size:11px;color:var(--muted)">Pide tu PIN · queda en el historial</span>') + '</div>';
   if (vence && lim) {
     const tot = Math.max(qzwDias_(f.emision, lim), dPago, 1) * 1.06, P = x => Math.min(100, Math.max(0, x / tot * 100)).toFixed(2) + '%';
     const dp = qzwDias_(f.emision, vence), dl = qzwDias_(f.emision, lim);
