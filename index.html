@@ -2189,8 +2189,8 @@ function cbwLiq_(d) {
   const TD = PP_TD, MO = ';text-align:right;font-family:\'DM Mono\',monospace', nom = ej.charAt(0) + ej.slice(1).toLowerCase(), previos = lista.filter(x => x.previo), nuevos = lista.filter(x => !x.previo);
   let h = '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px"><div style="flex:1;min-width:240px"><div style="font-size:15px;font-weight:800">Liquidación de ' + esc(nom) + '</div><div style="font-size:12px;color:var(--muted)">Cuánto se le debe por mes y qué ya se le pagó.</div></div>' +
     (ejs.length > 1 ? '<select aria-label="Ejecutiva" onchange="_cbw.ej=this.value;_cbw.masa=null;cbwPintar_()" style="' + PP_INP + '">' + ejs.map(e => '<option' + (e === ej ? ' selected' : '') + '>' + esc(e) + '</option>').join('') + '</select>' : '') +
-    (!qzEsAdmin() ? '' : '<input type="file" id="cbwMasaFile" accept=".xlsx,.xls,.csv" style="display:none" onchange="cbwMasaLeer_(event)"><button onclick="document.getElementById(\'cbwMasaFile\').click()" style="' + PP_BTN + '"' + (_cbw.leyendo ? ' disabled' : '') + '>' + (_cbw.leyendo ? '⏳ Revisando…' : '⬆ Subir lo ya pagado') + '</button><button onclick="cbwAbonoNuevo_(\'' + esc(ej) + '\')" style="' + PP_BTN + '">💰 Registrar abonos</button>') +
-    '<button id="cbwLiqXls" onclick="cbwLiqExcel_()" style="' + PP_BTN_PRI + '">⬇ Excel para contabilidad</button></div>';
+    (!qzEsAdmin() ? '' : '<button onclick="cbwAbonoNuevo_(\'' + esc(ej) + '\')" style="' + PP_BTN + '">💰 Registrar abonos</button>') +
+    '<button id="cbwLiqXls" onclick="cbwLiqExcel_()" style="' + PP_BTN_PRI + '">⬇ Estado de cuenta (Excel)</button></div>';
   h += cbwMasaHtml_(m2);
   h += cbwAbonosHtml_(d, ej, m2);
   if (!d.corte) h += '<div style="' + PP_CARD + ';color:var(--muted)">Falta el reporte de cobros: súbelo en Configuración/Otros → Plazos y cobros.</div>';
@@ -2449,33 +2449,92 @@ async function cbwLiquidar_(mes, quitar, factura) {
   } catch (e) { showToast('❌ ' + e.message, 'error'); }
   finally { _cbw.liqOcupado = ''; cbwPintar_(); }
 }
+// (2026-12-28) Estado de cuenta para contabilidad: SOLO PARA LEER. Los pagos a la ejecutiva se registran únicamente con "💰 Registrar abonos".
 async function cbwLiqExcel_() {
-  const d = _cbw.data, { ej, filas, lista } = cbwLiqDatos_(d), b = document.getElementById('cbwLiqXls'); if (b) { b.disabled = true; b.textContent = '⏳ Armando Excel…'; }
+  const d = _cbw.data, { ej, filas, lista, pagAntes } = cbwLiqDatos_(d), b = document.getElementById('cbwLiqXls'); if (b) { b.disabled = true; b.textContent = '⏳ Armando Excel…'; }
   try {
     await ledCargarExcelJS_();
-    const wb = new ExcelJS.Workbook(), M = '"$"#,##0.00;-"$"#,##0.00', F = s => s ? new Date(s + 'T00:00:00Z') : null;
+    const wb = new ExcelJS.Workbook(), M = '"$"#,##0.00;-"$"#,##0.00;"-"', D = 'dd/mm/yyyy', F = s => s ? new Date(String(s).slice(0, 10) + 'T00:00:00Z') : null, R = cbwR2_;
+    const nom = ej.charAt(0) + ej.slice(1).toLowerCase(), AZ = 'FF1A2B4A', GR = 'FF6B7280', fuente = o => Object.assign({ name: 'Arial' }, o || {});
+    const cor = 'Corte al ' + ppFechaCorta_(d.hoy) + ' · cobros de clientes al ' + ppFechaCorta_(d.corte) + (d.corteAb ? ' · partidas abiertas al ' + ppFechaCorta_(d.corteAb) : '');
     const hoja = (nombre, tit, sub, cols) => {
-      const ws = wb.addWorksheet(nombre, { views: [{ state: 'frozen', ySplit: 4 }] }); ws.columns = cols.map(c => ({ width: c[1], style: c[2] ? { numFmt: c[2] } : {} }));
-      ws.getCell('A1').value = tit; ws.getCell('A1').font = { bold: true, size: 14 }; ws.getCell('A2').value = sub; ws.getCell('A2').font = { size: 10, color: { argb: 'FF6B7280' } };
-      const r = ws.getRow(4); r.values = cols.map(c => c[0]); r.height = 30; cols.forEach((c, i) => { const x = r.getCell(i + 1); x.numFmt = 'General'; x.font = { bold: true, color: { argb: 'FFFFFFFF' } }; x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: c[3] || 'FF1A2B4A' } }; x.alignment = { wrapText: true, vertical: 'middle' }; });
+      const ws = wb.addWorksheet(nombre, { views: [{ state: 'frozen', ySplit: 4, showGridLines: false }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+      ws.columns = cols.map(c => ({ width: c[1], style: { font: fuente(), numFmt: c[2] || 'General' } }));
+      ws.getCell('A1').value = tit; ws.getCell('A1').font = fuente({ bold: true, size: 14 }); ws.getCell('A2').value = sub; ws.getCell('A2').font = fuente({ size: 10, color: { argb: GR } });
+      const r = ws.getRow(4); r.values = cols.map(c => c[0]); r.height = 30;
+      cols.forEach((c, i) => { const x = r.getCell(i + 1); x.numFmt = 'General'; x.font = fuente({ bold: true, color: { argb: 'FFFFFFFF' } }); x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: AZ } }; x.alignment = { wrapText: true, vertical: 'middle' }; });
       return ws;
     };
-    const D = 'dd/mm/yyyy', tipo = f => Object.keys(f.tipos || {}).map(k => k + ' ' + f.tipos[k].map(p => cbwR2_(p * 100) + '%').join(' / ')).join(', '), NAR = 'FFC2410C';
-    const cor = 'Cobros al ' + ppFechaCorta_(d.corte) + (d.corteAb ? ' · partidas abiertas al ' + ppFechaCorta_(d.corteAb) : '') + ' · ' + d.gracia + ' días de gracia sobre el plazo de cada cliente';
-    const a = hoja('Pagar por mes', 'Comisiones por pagar · ' + ej, 'Por mes en que pagó el cliente, solo si pagó dentro de su plazo + gracia (enero a julio al 4%). ' + cor + '. Al pagar, llenar las columnas naranjas aquí o en "Detalle por factura" (no en las dos) y devolver el archivo.', [['Mes', 36], ['Facturas', 10], ['Alquiler', 14, M], ['Producción', 14, M], ['Comisión', 14, M], ['Ya registrado', 14, M], ['Por pagar', 14, M], ['Valor pagado', 14, M, NAR], ['Fecha de pago', 14, D, NAR]]);
-    lista.forEach(x => a.addRow([cbwMesTxt_(x.m), x.filas.length, x.alq, x.prod, x.com, x.pag, x.debe]));
-    const u = 4 + lista.length, tr = a.addRow(['Total']); ['B', 'C', 'D', 'E', 'F', 'G'].forEach((l, i) => { const k = ['', 'alq', 'prod', 'com', 'pag', 'debe'][i]; a.getCell(l + (u + 1)).value = lista.length ? { formula: 'SUM(' + l + '5:' + l + u + ')', result: cbwR2_(lista.reduce((s, x) => s + (k ? x[k] : x.filas.length), 0)) } : 0; }); tr.font = { bold: true };
-    const g = hoja('Detalle por factura', 'Facturas que se pagan', 'Lo que el cliente pagó dentro del límite (plazo + gracia).', [['Mes a pagar', 34], ['Factura', 20], ['Cliente', 34], ['Marca', 26], ['Mes facturado', 14], ['Neto', 14, M], ['Tipo y %', 22], ['Vence', 12, D], ['Límite con gracia', 13, D], ['Pagó el', 24, D], ['Comisión', 13, M], ['Ya registrado', 14, M], ['Valor pagado', 14, M, NAR], ['Fecha de pago', 14, D, NAR]]);
-    lista.forEach(x => x.filas.forEach(f => g.addRow([cbwMesTxt_(x.m), f.factura, f.cliente, f.marcas, cbwMesTxt_(f.mes), f.neto, tipo(f), F(f.vence), x.previo ? null : F(f.limite), F(f.pago) || (x.previo ? (f.cobro === 'SI' ? 'pagada' : f.cobro ? 'el cliente aún debe' : '') : f.entre ? 'del ' + ppFechaCorta_(f.entre[0]) + ' al ' + ppFechaCorta_(f.entre[1]) : 'falta la fecha'), cbwR2_(cbwCom_(f)), f.liq ? f.liq.com : null]))); 
-    const c = hoja('Contabilidad completa', 'Falta un dato para saber si se paga', 'Llenar las columnas naranjas.', [['Factura', 20], ['Cliente', 34], ['Marca', 26], ['Mes facturado', 14], ['Neto', 14, M], ['Comisión en juego', 14, M], ['Qué falta', 52], ['Fecha real de cobro', 16, D, NAR], ['Plazo acordado (días)', 14, '', NAR], ['Observación', 30, '', NAR]]);
-    filas.filter(f => f.est === 'CONFIRMAR' || cbwMesPago_(f) === 'SIN_FECHA').forEach(f => c.addRow([f.factura, f.cliente, f.marcas, cbwMesTxt_(f.mes), f.neto, cbwR2_(cbwCom_(f)), cbwEstado_(f, d)[0]]));
-    const p = hoja('Aún no se paga', 'Pendientes y fuera de plazo', 'Por ganar: el cliente todavía está a tiempo. Fuera de plazo: ya no comisiona.', [['Resultado', 16], ['Factura', 20], ['Cliente', 34], ['Marca', 26], ['Mes facturado', 14], ['Neto', 14, M], ['Comisión', 13, M], ['Límite con gracia', 13, D], ['Estado', 52]]);
-    filas.filter(f => f.est === 'POR_GANAR' || f.est === 'PERDIDA').sort((x, y) => x.est < y.est ? 1 : x.est > y.est ? -1 : x.limite < y.limite ? -1 : 1).forEach(f => p.addRow([f.est === 'PERDIDA' ? 'Fuera de plazo' : 'Por ganar', f.factura, f.cliente, f.marcas, cbwMesTxt_(f.mes), f.neto, cbwR2_(cbwCom_(f)), F(f.limite), cbwEstado_(f, d)[0]]));
-    [g, c, p].forEach(ws => { ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: Math.max(4, ws.rowCount), column: ws.columnCount } }; });
-    descargarBlob_(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'Liquidacion_' + ej + '_' + d.hoy + '.xlsx');
+    const total = (ws, desde, hasta, letras, etiqueta) => { const r = ws.addRow([etiqueta || 'Total']); letras.forEach(l => { ws.getCell(l + r.number).value = hasta >= desde ? { formula: 'SUM(' + l + desde + ':' + l + hasta + ')' } : 0; }); r.font = fuente({ bold: true }); r.eachCell(c => { c.border = { top: { style: 'thin' } }; }); return r.number; };
+    const s = e => filas.filter(f => f.est === e), t = e => R(s(e).reduce((a, f) => a + (cbwCom_(f) || 0), 0));
+    const ra = d.resumenAbonos || {}, adelanto = R(pagAntes + (ra.sobra || 0));
+
+    // ── 1 · Resumen ──
+    const ws = wb.addWorksheet('Resumen', { views: [{ showGridLines: false }], pageSetup: { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+    ws.columns = [{ width: 34 }, { width: 11 }, { width: 17 }, { width: 17 }, { width: 17 }, { width: 14 }].map(c => Object.assign(c, { style: { font: fuente() } }));
+    ws.getCell('A1').value = 'Estado de cuenta · comisiones de ' + nom; ws.getCell('A1').font = fuente({ bold: true, size: 16 });
+    ws.getCell('A2').value = cor; ws.getCell('A2').font = fuente({ size: 10, color: { argb: GR } });
+    ws.getCell('A3').value = 'Solo se paga comisión si el cliente pagó dentro de su plazo + gracia. Este archivo es solo para leer: los pagos se registran en Nexus con "Registrar abonos".'; ws.getCell('A3').font = fuente({ size: 10, color: { argb: GR } });
+    // tabla por mes (fila 12 en adelante); los totales de arriba son fórmulas que apuntan a ella
+    const T0 = 12, cab = ws.getRow(T0 - 1); cab.values = ['Mes', 'Facturas', 'Comisión ganada', 'Pagado', 'Falta por pagar', 'Estado'];
+    cab.eachCell((c, i) => { c.font = fuente({ bold: true, color: { argb: 'FFFFFFFF' } }); c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: AZ } }; c.alignment = { horizontal: i > 1 ? 'right' : 'left', vertical: 'middle' }; }); cab.height = 22;
+    ws.getCell('A' + (T0 - 2)).value = 'MES POR MES'; ws.getCell('A' + (T0 - 2)).font = fuente({ bold: true, size: 11 });
+    lista.forEach((x, i) => {
+      const n = T0 + i, r = ws.getRow(n);
+      r.values = [cbwMesTxt_(x.m) + (x.previo ? ' (por mes facturado)' : ''), x.filas.length, x.com, x.pag, { formula: 'C' + n + '-D' + n }, { formula: 'IF(ABS(E' + n + ')<0.005,"Pagado",IF(E' + n + '<0,"Pagado de más",IF(D' + n + '>0,"Parcial","Pendiente")))' }];
+      ['C', 'D', 'E'].forEach(l => { ws.getCell(l + n).numFmt = M; }); ws.getCell('F' + n).alignment = { horizontal: 'right' };
+    });
+    const uM = T0 + lista.length - 1, tM = total(ws, T0, uM, ['B', 'C', 'D', 'E']);
+    ['C', 'D', 'E'].forEach(l => { ws.getCell(l + tM).numFmt = M; });
+    // pintar estado
+    for (let n = T0; n <= uM; n++) ws.addConditionalFormatting({ ref: 'F' + n, rules: [
+      { type: 'containsText', operator: 'containsText', text: 'Pendiente', priority: 1, style: { font: { color: { argb: 'FFDC2626' }, bold: true } } },
+      { type: 'containsText', operator: 'containsText', text: 'Parcial', priority: 2, style: { font: { color: { argb: 'FFD97706' }, bold: true } } },
+      { type: 'containsText', operator: 'containsText', text: 'Pagado', priority: 3, style: { font: { color: { argb: 'FF16A34A' }, bold: true } } }] });
+    // números grandes
+    const big = (fila, lab, f, color, grande) => { ws.getCell('A' + fila).value = lab; ws.getCell('A' + fila).font = fuente({ bold: !!grande, size: grande ? 14 : 12 }); ws.mergeCells('C' + fila + ':E' + fila); const c = ws.getCell('C' + fila); c.value = { formula: f }; c.numFmt = M; c.font = fuente({ bold: true, size: grande ? 18 : 13, color: { argb: color } }); c.alignment = { horizontal: 'right' }; };
+    big(5, 'Comisión ganada (clientes que pagaron a tiempo)', 'C' + tM, 'FF111827');
+    big(6, 'Ya pagado (abonos aplicados)', '-D' + tM, 'FF16A34A');
+    ['A7', 'B7', 'C7', 'D7', 'E7'].forEach(k => { ws.getCell(k).border = { top: { style: 'medium' } }; });
+    big(7, 'FALTA POR PAGAR', 'E' + tM, 'FFDC2626', true); ws.getRow(7).height = 28;
+    // notas informativas debajo de la tabla
+    let n = tM + 2;
+    const nota = (lab, v, sub) => { ws.getCell('A' + n).value = lab; ws.getCell('A' + n).font = fuente({ bold: true }); ws.getCell('E' + n).value = v; ws.getCell('E' + n).numFmt = M; ws.getCell('E' + n).font = fuente({ bold: true }); if (sub) { ws.getCell('A' + (n + 1)).value = sub; ws.getCell('A' + (n + 1)).font = fuente({ size: 9, color: { argb: GR } }); n++; } n++; };
+    ws.getCell('A' + n).value = 'PARA TENER EN CUENTA (no se suma a lo que falta)'; ws.getCell('A' + n).font = fuente({ bold: true, size: 11 }); n++;
+    if (adelanto >= 0.01) nota('Pagado por adelantado', adelanto, 'Abonos que todavía no cubren comisión ganada; se aplican solos cuando gane más.');
+    nota('Por cobrar', t('POR_GANAR'), 'Si estos clientes pagan a tiempo, esta comisión se sumará a lo que falta. Ver hoja "Por cobrar y confirmar".');
+    nota('Por confirmar', t('CONFIRMAR'), 'Falta un dato (fecha de pago o plazo) para saber si se paga.');
+    nota('No se paga', t('PERDIDA'), 'El cliente pagó fuera del plazo + gracia o no ha pagado. Ver hoja "No se paga".');
+
+    // ── 2 · Abonos ──
+    const ab = d.abonos || [], por = {}; (ra.porAbono || []).forEach(x => { por[x.id] = x; });
+    const wa = hoja('Abonos', 'Pagos hechos a ' + nom, 'Cada abono se aplica solo a lo más antiguo (mes en que pagó el cliente).', [['Fecha', 13, D], ['Monto', 15, M], ['Nota', 34], ['Qué meses cubrió', 60], ['Adelantado', 14, M]]);
+    ab.forEach(a => { const x = por[a.id] || {}; wa.addRow([F(a.fecha), a.monto, a.nota || '', Object.keys(x.aplicado || {}).sort().map(m => cbwMesTxt_(m) + ' ' + R(x.aplicado[m]).toLocaleString('en-US', { style: 'currency', currency: 'USD' })).join(' · '), x.sobra >= 0.01 ? x.sobra : null]); });
+    if (!ab.length) wa.addRow(['', null, 'Sin abonos registrados']);
+    total(wa, 5, 4 + ab.length, ['B', 'E']);
+    wa.getColumn(4).alignment = { wrapText: true, vertical: 'top' };
+
+    // ── 3 · Detalle por factura (lo que se paga) ──
+    const g = hoja('Detalle por factura', 'Facturas que se pagan', 'De dónde sale la comisión de cada mes. ' + cor, [['Mes a pagar', 30], ['Factura', 19], ['Cliente', 32], ['Marca', 24], ['Mes facturado', 14], ['Neto', 14, M], ['Tipo y %', 22], ['Límite + gracia', 13, D], ['Pagó el', 14, D], ['Comisión', 13, M], ['Pagado', 13, M], ['Falta', 13, M]]);
+    const tipo = f => Object.keys(f.tipos || {}).map(k => k + ' ' + f.tipos[k].map(p => R(p * 100) + '%').join(' / ')).join(', ');
+    lista.forEach(x => x.filas.forEach(f => { const r = g.addRow([cbwMesTxt_(x.m), f.factura, f.cliente, f.marcas, cbwMesTxt_(f.mes), f.neto, tipo(f), x.previo ? null : F(f.limite), F(f.pago) || (f.entre ? 'del ' + ppFechaCorta_(f.entre[0]) + ' al ' + ppFechaCorta_(f.entre[1]) : x.previo ? '' : 'falta la fecha'), R(cbwCom_(f)), f.liq ? f.liq.com : 0]); g.getCell('L' + r.number).value = { formula: 'J' + r.number + '-K' + r.number }; }));
+    total(g, 5, g.rowCount, ['J', 'K', 'L']);
+
+    // ── 4 · No se paga ──
+    const ns = hoja('No se paga', 'Facturas que no comisionan', 'El cliente pagó después del límite (plazo + gracia) o no ha pagado y ya pasó el límite.', [['Factura', 19], ['Cliente', 32], ['Marca', 24], ['Mes facturado', 14], ['Comisión', 13, M], ['Límite de pago (plazo)', 14, D], ['Límite + gracia', 14, D], ['Pago real', 14, D], ['Días fuera de plazo + gracia', 14], ['Motivo', 34]]);
+    s('PERDIDA').sort((x, y) => (cbwCom_(y) || 0) - (cbwCom_(x) || 0)).forEach(f => { const x = cbwFechasFac_(f, d.hoy); ns.addRow([f.factura, f.cliente, f.marcas, cbwMesTxt_(f.mes), R(cbwCom_(f)), F(x.vence), F(x.lim), F(x.pago) || (x.pagado ? 'sin fecha' : 'no ha pagado'), x.fuera == null ? '—' : x.fuera + (x.pagado ? '' : ' y contando'), x.mot]); });
+    total(ns, 5, ns.rowCount, ['E']);
+
+    // ── 5 · Por cobrar y confirmar ──
+    const pc = hoja('Por cobrar y confirmar', 'Todavía no se sabe si se pagan', 'Por cobrar: el cliente aún está a tiempo. Por confirmar: falta un dato.', [['Resultado', 15], ['Factura', 19], ['Cliente', 32], ['Marca', 24], ['Mes facturado', 14], ['Comisión', 13, M], ['Límite + gracia', 14, D], ['Estado', 52]]);
+    filas.filter(f => f.est === 'POR_GANAR' || f.est === 'CONFIRMAR').sort((x, y) => x.est < y.est ? 1 : x.est > y.est ? -1 : (x.limite || '') < (y.limite || '') ? -1 : 1).forEach(f => pc.addRow([f.est === 'POR_GANAR' ? 'Por cobrar' : 'Por confirmar', f.factura, f.cliente, f.marcas, cbwMesTxt_(f.mes), R(cbwCom_(f)), F(f.limite), cbwEstado_(f, d)[0]]));
+    total(pc, 5, pc.rowCount, ['F']);
+
+    [wa, g, ns, pc].forEach(w => { if (w.rowCount > 5) w.autoFilter = { from: { row: 4, column: 1 }, to: { row: w.rowCount - 1, column: w.columnCount } }; });
+    descargarBlob_(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'Estado_de_cuenta_' + nom + '_' + d.hoy + '.xlsx');
     showToast('✅ Excel listo', 'success');
   } catch (e) { showToast('❌ No se pudo armar el Excel: ' + ((e && e.message) || 'revisa tu conexión'), 'error'); }
-  const b2 = document.getElementById('cbwLiqXls'); if (b2) { b2.disabled = false; b2.textContent = '⬇ Excel para contabilidad'; }
+  const b2 = document.getElementById('cbwLiqXls'); if (b2) { b2.disabled = false; b2.textContent = '⬇ Estado de cuenta (Excel)'; }
 }
 function cbIrSubir_() { if (!_cfg) _cfg = { sub: 'cobranza' }; else _cfg.sub = 'cobranza'; switchTab('config'); }
 async function cbwMarcar_(factura, quitar, desde) {
@@ -5483,6 +5542,20 @@ function qzwClicEstado_(h, id, est, activo) {
   if (!activo) return h;
   return '<div role="button" tabindex="0" title="Ver las facturas" onclick="event.stopPropagation();qzwListaEstado_(\'' + id + '\',\'' + est + '\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();event.stopPropagation();qzwListaEstado_(\'' + id + '\',\'' + est + '\')}" style="cursor:pointer;border-radius:8px;min-width:0" onmouseover="this.style.outline=\'1px solid var(--border)\'" onmouseout="this.style.outline=\'\'">' + h + '</div>';
 }
+// (2026-12-28) Fechas de cobro de una factura: límite (plazo), límite + gracia, pago real, días fuera y motivo. Lo usan la lista del Wallet y el Excel.
+function cbwFechasFac_(f, hoy) {
+  const g = f.gracia == null ? 0 : Number(f.gracia), plazo = f.plazo == null ? null : Number(f.plazo);
+  const vence = f.vence || (plazo != null && f.emision ? qzwSuma_(f.emision, plazo) : ''), lim = f.limite || (vence ? qzwSuma_(vence, g) : '');
+  const pago = f.pago || (f.entre ? f.entre[1] : ''), pagado = !!pago || f.cobro === 'SI';
+  const fuera = lim && pago ? Math.max(0, qzwDias_(lim, pago)) : lim && !pagado ? Math.max(0, qzwDias_(lim, hoy)) : null;
+  let mot, col = '#ef4444';
+  if (f.cod === 'SUPUESTO_ORION') { mot = 'Orion · se da por pagada a los 30 días'; col = f.est === 'GANADA' ? '#10b981' : '#60a5fa'; }
+  else if (f.est === 'PERDIDA') mot = !pagado ? 'Cliente no ha pagado' : pago ? 'Pagó tarde' : 'Pagó, pero falta la fecha de pago';
+  else if (f.est === 'GANADA') { mot = f.cod === 'COBRADA_GRACIA' ? 'Pagó dentro de la gracia' : 'Pagó a tiempo'; col = f.cod === 'COBRADA_GRACIA' ? '#fbbf24' : '#10b981'; }
+  else if (f.est === 'POR_GANAR') { mot = f.cod === 'EN_GRACIA' ? 'No ha pagado · está en la gracia' : 'No ha pagado · aún a tiempo'; col = '#60a5fa'; }
+  else { mot = plazo == null && !f.vence ? 'Falta el plazo de este cliente' : !pago && f.cobro === 'SI' ? 'Falta la fecha de pago' : 'Falta un dato'; col = '#9ca3af'; }
+  return { g, plazo, vence, lim, pago, pagado, fuera, mot, col };
+}
 function qzwListaEstado_(id, est) {
   const ks = _qzwReal[id]; if (!ks || !_qzwEst.mapa) return;
   const vistas = new Set(), l = [];
@@ -5501,19 +5574,8 @@ function qzwListaEstado_(id, est) {
   const num = f => esc(String(f.factura).replace(/^\d{3}-\d{3}-0*/, ''));
   const tot = l.reduce((a, f) => a + Number(cbwCom_(f) || 0), 0);
   const hoy = _qzwEst.hoy || nxHoyISO_(), F = d => d ? ppFechaCorta_(d) : '—', D = n => n + (n === 1 ? ' día' : ' días');
-  const fechas = f => {
-    const g = f.gracia == null ? 0 : Number(f.gracia), plazo = f.plazo == null ? null : Number(f.plazo);
-    const vence = f.vence || (plazo != null && f.emision ? qzwSuma_(f.emision, plazo) : ''), lim = f.limite || (vence ? qzwSuma_(vence, g) : '');
-    const pago = f.pago || (f.entre ? f.entre[1] : ''), pagado = !!pago || f.cobro === 'SI';
-    const fuera = lim && pago ? Math.max(0, qzwDias_(lim, pago)) : lim && !pagado ? Math.max(0, qzwDias_(lim, hoy)) : null;
-    let mot, col = '#ef4444';
-    if (f.cod === 'SUPUESTO_ORION') { mot = 'Orion · se da por pagada a los 30 días'; col = f.est === 'GANADA' ? '#10b981' : '#60a5fa'; }
-    else if (f.est === 'PERDIDA') mot = !pagado ? 'Cliente no ha pagado' : pago ? 'Pagó tarde' : 'Pagó, pero falta la fecha de pago';
-    else if (f.est === 'GANADA') { mot = f.cod === 'COBRADA_GRACIA' ? 'Pagó dentro de la gracia' : 'Pagó a tiempo'; col = f.cod === 'COBRADA_GRACIA' ? '#fbbf24' : '#10b981'; }
-    else if (f.est === 'POR_GANAR') { mot = f.cod === 'EN_GRACIA' ? 'No ha pagado · está en la gracia' : 'No ha pagado · aún a tiempo'; col = '#60a5fa'; }
-    else { mot = plazo == null && !f.vence ? 'Falta el plazo de este cliente' : !pago && f.cobro === 'SI' ? 'Falta la fecha de pago' : 'Falta un dato'; col = '#9ca3af'; }
-    return { g, plazo, vence, lim, pago, pagado, fuera, mot, col };
-  };
+  const fechas = f => cbwFechasFac_(f, hoy);
+
   const diasTxt = (f, x) => {
     if (f.est === 'POR_GANAR' && x.lim) { const q = qzwDias_(hoy, x.lim); return '<span style="color:#60a5fa">' + (q >= 0 ? 'le quedan ' + D(q) : '—') + '</span>'; }
     if (x.fuera == null) return '<span style="color:var(--muted)">—</span>';
