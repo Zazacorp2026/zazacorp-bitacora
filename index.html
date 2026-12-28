@@ -2322,13 +2322,21 @@ async function cbwMasaGuardar_() {
 }
 // (2026-12-22) Pago de comisión por factura (dentro del mes abierto) o por mes completo.
 // Mientras se guarda uno, todos los botones de pago quedan bloqueados (y el servidor además usa candado).
+// (2026-12-28) Texto de "pagada": deja claro que es el pago a la ejecutiva (no al cliente) y de dónde salió (abono, nota de crédito o pago registrado).
+function cbwPagadaTxt_(f) {
+  const l = f.liq || {}, fe = l.fecha ? ppFechaCorta_(l.fecha) : '', quien = String(f.ej || '').charAt(0) + String(f.ej || '').slice(1).toLowerCase();
+  const falta = cbwR2_(cbwR2_(cbwCom_(f) || 0) - (l.com || 0)), parte = falta >= 0.01;
+  const m2 = n => '$' + cbwR2_(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (l.nota && !l.abono) return 'Compensada con nota de crédito';
+  return (parte ? 'Pagada en parte a ' : 'Pagada a ') + (quien || 'la ejecutiva') + (l.abono ? (fe ? ' · abono ' + fe : ' · con abono') : fe ? ' el ' + fe : '') + (parte ? ' · falta ' + m2(falta) : '');
+}
 function cbwFacFalta_(f) { return cbwR2_(cbwR2_(cbwCom_(f)) - (f.liq ? f.liq.com : 0)); }
 function cbwFacPagoHTML_(x, f, ocup) {
   if (!/^\d{3}-/.test(f.factura)) return '';
   const falta = cbwFacFalta_(f);
   const m2 = n => '$' + cbwR2_(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const quitar = f.liq ? ' <button onclick="event.stopPropagation();cbwLiquidar_(\'' + x.m + '\',true,\'' + esc(f.factura) + '\')"' + ocup + ' title="Quita todos los pagos registrados de esta factura" style="' + PP_BTN + ';padding:3px 7px;font-size:10.5px">Quitar</button>' : '';
-  if (f.liq && Math.abs(falta) < 0.01) return ppPill_('Pagada' + (f.liq.fecha ? ' ' + ppFechaCorta_(f.liq.fecha) : ''), 'green') + quitar;
+  if (f.liq && Math.abs(falta) < 0.01) return ppPill_(cbwPagadaTxt_(f), 'green') + quitar;
   // (2026-12-22) Abonos: cuánto se pagó y cuánto falta de esta factura
   return (f.liq ? ppPill_(falta < 0 ? 'Pagado de más ' + m2(-falta) : 'Abonado ' + m2(f.liq.com) + ' · falta ' + m2(falta), 'yellow') + ' ' : '') + (falta > 0 ? '<button onclick="event.stopPropagation();cbwLiquidar_(\'' + x.m + '\',false,\'' + esc(f.factura) + '\')"' + ocup + ' style="' + PP_BTN + ';padding:3px 8px;font-size:10.5px">' + (_cbw.liqOcupado === f.factura ? '⏳ Guardando…' : 'Registrar pago') + '</button>' : '') + quitar;
 }
@@ -5384,7 +5392,7 @@ async function qzwEstadoCargar_() {
 // r: 0 fuera de plazo · 1 por confirmar · 2 por cobrar · 3 cobrada/por pagarte · 4 pagada (para ordenar: sale el más atrasado)
 function qzwEstFactura_(f) {
   const com = cbwCom_(f) != null;
-  if (f.liq) return { r: 4, k: 'pagada', t: 'Pagada ' + ppFechaCorta_(f.liq.fecha), c: '#22d3ee', i: '💵' };
+  if (f.liq) return { r: 4, k: 'pagada', t: cbwPagadaTxt_(f), c: '#22d3ee', i: '💵' };
   if (f.est === 'GANADA') return { r: 3, k: com ? 'por pagarte' : 'cobrada', t: com ? 'Cobrada · por pagarte' : 'Cobrada', c: '#10b981', i: '✅' };
   if (f.est === 'POR_GANAR') return { r: 2, k: 'por cobrar', t: f.cod === 'SUPUESTO_ORION' ? 'Por cobrar · se da por pagada el ' + ppFechaCorta_(f.pago) : f.cod === 'EN_GRACIA' ? (com ? 'Vencida · comisiona hasta ' + ppFechaCorta_(f.limite) : 'Vencida el ' + ppFechaCorta_(f.vence)) : 'Por cobrar · vence ' + ppFechaCorta_(f.vence), c: '#f59e0b', i: '⏳' };
   if (f.est === 'PERDIDA') return com ? { r: 0, k: 'fuera de plazo', t: f.cobro === 'SI' ? (f.pago && f.dias != null && f.gracia != null && f.dias - f.gracia > 0 ? 'Pagó tarde · ' + (f.dias - f.gracia) + (f.dias - f.gracia === 1 ? ' día fuera' : ' días fuera') : 'Pagó tarde · no comisiona') : 'Fuera de plazo · no comisiona', c: '#ef4444', i: '⚠️' }
