@@ -2211,7 +2211,6 @@ function cbwLiq_(d) {
   h += cbwAbonosHtml_(d, ej, m2);
   if (!d.corte) h += '<div style="' + PP_CARD + ';color:var(--muted)">Falta el reporte de cobros: súbelo en Configuración/Otros → Plazos y cobros.</div>';
   h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px">' + ppKpi_('Por pagar', m2(sum('debe')), 'clientes que pagaron a tiempo', 'var(--accent)') + ppKpi_('Ya pagado a ' + esc(nom), m2(sum('pag') + pagAntes), 'registrado en Nexus', '#10b981') +
-    (lista.some(x => x.pag > 0 && x.debe > 0.004) ? ppKpi_('Falta de abonos', m2(lista.filter(x => x.pag > 0 && x.debe > 0).reduce((a, x) => a + x.debe, 0)), (k => k + (k === 1 ? ' mes' : ' meses') + ' con pago parcial')(lista.filter(x => x.pag > 0 && x.debe > 0.004).length), '#fbbf24') : '') +
     ppKpi_('Por ganar', m2(t('POR_GANAR')), n('POR_GANAR') + 'aún a tiempo', '#60a5fa') + ppKpi_('Por confirmar', m2(t('CONFIRMAR')), n('CONFIRMAR') + 'falta un dato', '') + ppKpi_('No se paga', m2(t('PERDIDA')), n('PERDIDA') + 'fuera de plazo', '#ef4444') + '</div>';
   const cab = ['Mes', 'Facturas', 'Alquiler', 'Producción', 'Comisión', 'Pagado', 'Por pagar', ''], num = f => esc(f.factura.replace(/^\d{3}-\d{3}-0*/, ''));
   const titulo = (a, b) => '<tr><td colspan="8" style="' + TD + ';white-space:normal;background:var(--surface2);font-size:12px"><b>' + a + '</b> <span style="color:var(--muted)">· ' + b + '</span></td></tr>';
