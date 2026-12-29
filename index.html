@@ -2490,11 +2490,12 @@ function hrPintar_() {
 //  El servidor vuelve a validar todo con candado; esto es solo la vista previa.
 // ══════════════════════════════════════════════════════════════
 const _ppForm = {};
-function ppBloqueHTML_(k) { return '<div id="ppw-' + k + '" class="ppw" style="display:none;margin:12px 0"></div>'; }
-function ppRegistrar_(k, ctxFn) { _ppForm[k] = { ctx: ctxFn, lista: [], modo: 'normal', sel: '', buscado: null, t: null }; setTimeout(() => ppRefrescar_(k), 80); }
+function ppBloqueHTML_(k) { return '<div id="ppw-' + k + '" class="ppw" style="display:none;margin:12px 0"></div>' + ovBloqueHTML_(k); }
+function ppRegistrar_(k, ctxFn) { _ppForm[k] = { ctx: ctxFn, lista: [], modo: 'normal', sel: '', buscado: null, t: null }; _ovForm[k] = { lista: [], sel: '', buscado: null, t: null }; setTimeout(() => ppRefrescar_(k), 80); }
 function ppMeses30_(i, f) { if (!i || !f || f <= i) return 0; const d = Math.round((new Date(f + 'T00:00:00') - new Date(i + 'T00:00:00')) / 86400000); return d < 30 ? d / 30 : Math.round((d / 30) * 2) / 2; }
 function ppCtx_(k) { const f = _ppForm[k]; try { return (f && f.ctx()) || {}; } catch (e) { return {}; } }
 function ppRefrescar_(k) {
+  ovRefrescar_(k);
   const f = _ppForm[k], el = document.getElementById('ppw-' + k); if (!f || !el) return;
   const ctx = ppCtx_(k), cli = String(ctx.cliente || '').trim();
   const clave = ctx.desactivado ? '' : cli.toUpperCase() + '|' + (ctx.tipo || '');
@@ -2549,8 +2550,61 @@ function ppPintarBloque_(k) {
   el.innerHTML = h;
 }
 function ppElegido_(k) { const f = _ppForm[k]; return f && f.modo === 'pp' && f.lista.length ? f.sel : ''; }
-function ppErrorPago_(k) { if (!ppElegido_(k)) return ''; const c = ppChequeo_(k); return c.error ? 'Prepago: ' + c.error : ''; }
-function ppAvisoOk_(json) { return json && json.prepago ? ' · Prepago ' + json.prepago.id + ': quedan ' + qzMoney(json.prepago.saldo) : ''; }
+function ppErrorPago_(k) { const ov = (typeof ovError_ === 'function') ? ovError_(k) : ''; if (ov) return ov; if (!ppElegido_(k)) return ''; const c = ppChequeo_(k); return c.error ? 'Prepago: ' + c.error : ''; }
+function ppAvisoOk_(json) { return (json && json.prepago ? ' · Prepago ' + json.prepago.id + ': quedan ' + qzMoney(json.prepago.saldo) : '') + ctAvisoOk_(json); }
+
+// ══════════════════════════════════════════════════════════════
+//  (2026-12-29) Código de contratación y "misma OV"
+//  Cada contratación recibe un código CT-AAAA-NNNN (lo pone el servidor). Si el cliente compra por partes,
+//  la ejecutiva elige aquí a qué contratación anterior se suma, y el correo le pide a contabilidad UNA sola OV.
+//  Solo aparece si el cliente escrito tiene contrataciones recientes (45 días) de esta ejecutiva (Jorge ve todas).
+//  Va en el mismo bloque que el prepago (ppBloqueHTML_), así sale en vallas, renovación, LED y Scrolling.
+// ══════════════════════════════════════════════════════════════
+const _ovForm = {};
+function ovBloqueHTML_(k) { return '<div id="ovw-' + k + '" class="ppw" style="display:none;margin:12px 0"></div>'; }
+function ovNormAg_(a) { const x = String(a || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim(); return ['', 'DIRECTO', 'DIRECTA', 'NINGUNA', 'N A', 'NO'].includes(x) ? 'DIRECTO' : x; }
+function ovRefrescar_(k) {
+  const f = _ovForm[k], el = document.getElementById('ovw-' + k); if (!f || !el) return;
+  const ctx = ppCtx_(k), cli = String(ctx.cliente || '').trim();
+  const clave = ctx.desactivado ? '' : cli.toUpperCase();
+  if (clave !== f.buscado) {
+    f.buscado = clave; clearTimeout(f.t); f.lista = [];
+    if (cli.length >= 2 && !ctx.desactivado) {
+      f.t = setTimeout(async () => {
+        try {
+          const r = await cfgPost_({ action: 'ctCandidatos', cliente: cli });
+          if (f.buscado !== clave) return;
+          f.lista = r.lista || [];
+        } catch (e) { f.lista = []; }
+        if (!f.lista.find(x => x.codigo === f.sel)) f.sel = '';
+        ovPintar_(k);
+      }, 450);
+    }
+  }
+  ovPintar_(k);
+}
+function ovElegida_(k) { const f = _ovForm[k]; return f && f.sel ? f.lista.find(x => x.codigo === f.sel) || null : null; }
+function ovElegido_(k) { const x = ovElegida_(k); return x ? x.codigo : ''; }
+function ovError_(k) {
+  const x = ovElegida_(k); if (!x) return '';
+  const ag = ppV_(k + '-agencia');
+  return ovNormAg_(ag) !== ovNormAg_(x.agencia) ? 'Misma OV: ' + x.codigo + ' es con ' + (x.agencia || 'cliente directo') + ' y esta es con ' + (ag || 'cliente directo') + '. Con distinta agencia la factura es otra: elige "No, compra nueva".' : '';
+}
+function ovPintar_(k) {
+  const f = _ovForm[k], el = document.getElementById('ovw-' + k); if (!f || !el) return;
+  if (!f.lista.length) { el.style.display = 'none'; el.innerHTML = ''; f.sel = ''; return; }
+  el.style.display = 'block';
+  const x = ovElegida_(k), err = ovError_(k);
+  let h = '<div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">¿Es parte de una compra anterior? (una sola OV)</div>' +
+    '<select onchange="_ovForm[\'' + k + '\'].sel=this.value;ovPintar_(\'' + k + '\')" style="width:100%;background:var(--bg);border:1px solid ' + (x ? '#f59e0b' : 'var(--border)') + ';border-radius:8px;padding:9px 11px;color:var(--text);font-family:inherit;font-size:13px">' +
+    '<option value="">No, es una compra nueva (OV propia)</option>' +
+    f.lista.map(c => '<option value="' + esc(c.codigo) + '"' + (c.codigo === f.sel ? ' selected' : '') + '>Sí, misma OV que ' + esc(c.codigo) + ' · ' + ppFechaCorta_(c.fecha) + ' · ' + esc(c.tipo) + ' · ' + esc(c.elementos) + (c.agencia ? ' · ' + esc(c.agencia) : '') + '</option>').join('') +
+    '</select>';
+  if (x) h += '<div style="margin-top:8px;font-size:12px;color:' + (err ? '#ef4444' : '#f59e0b') + '">' + (err ? '✕ ' + esc(err) : '✓ El correo le pedirá a contabilidad agregar esta contratación a la OV de <b>' + esc(x.mismaOV || x.codigo) + '</b> en vez de hacer otra.') + '</div>';
+  else h += '<div style="margin-top:6px;font-size:11.5px;color:var(--muted)">Este cliente tiene ' + f.lista.length + (f.lista.length === 1 ? ' contratación' : ' contrataciones') + ' reciente' + (f.lista.length === 1 ? '' : 's') + '. Si es la misma compra, elígela para que salga una sola factura.</div>';
+  el.innerHTML = h;
+}
+function ctAvisoOk_(json) { return json && json.codigoContratacion ? ' · Código ' + json.codigoContratacion + (json.mismaOV ? ' (misma OV que ' + json.mismaOV + ')' : '') : ''; }
 let _ppAutoT = null;
 function ppAuto_(e) {
   if (e && e.target && e.target.closest && e.target.closest('.ppw')) return;
@@ -10347,7 +10401,7 @@ async function confirmarContratoScrolling(codigo) {
     const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify({
       action: 'registrarContratoScrolling', codigo, cliente, ejecutiva, inicio, fin,
       valorMensual, periodo, agenciaContratante, comisionAgencia, contratadoPor,
-      prepagoId: ppElegido_('scr'),
+      prepagoId: ppElegido_('scr'), mismaOV: ovElegido_('scr'),
       pdfBase64: _scrPdfBase64, pdfNombre: _scrPdfFile ? _scrPdfFile.name : 'orden.pdf'
     })});
     const json = await res.json();
@@ -11806,7 +11860,7 @@ async function confirmarMultiContratacion() {
         action: 'contratarMultiple',
         codigos, cliente, ejecutiva, inicio, fin, periodo,
         agenciaContratante: agencia, comisionAgencia: comision, valoresPorCodigo,
-        prepagoId: ppElegido_('mct'),
+        prepagoId: ppElegido_('mct'), mismaOV: ovElegido_('mct'),
         sumaMensual: sumaMensual, valorTotalMulti: _mctModoValor === 'PERIODO' ? [...document.querySelectorAll('.mct-valor-valla')].reduce((a, i) => a + (parseFloat(i.value) || 0), 0) : sumaMensual * (calcularMesesMulti() || 0),
         pdfBase64: _multiPdfBase64,
         pdfNombre: _multiPdfFile ? _multiPdfFile.name : 'orden.pdf'
@@ -11822,9 +11876,9 @@ async function confirmarMultiContratacion() {
     // silencio, nadie se enteraba hasta que alguien notaba que nunca
     // llegó el correo).
     if (json.avisoCorreo) {
-      showToast('✅ ' + codigos.length + ' vallas contratadas — ⚠️ ' + json.avisoCorreo, 'info');
+      showToast('✅ ' + codigos.length + ' vallas contratadas' + ctAvisoOk_(json) + ' — ⚠️ ' + json.avisoCorreo, 'info');
     } else {
-      showToast('✅ ' + codigos.length + ' vallas contratadas — email enviado', 'success');
+      showToast('✅ ' + codigos.length + ' vallas contratadas — email enviado' + ctAvisoOk_(json), 'success');
     }
     mostrarCelebracionZaza('contratacion-multi', '¡Contratación múltiple exitosa!', json.avisoCorreo ? 'Se guardó bien, pero el correo de confirmación falló.' : 'Se envió el email a administración.', [
       { label: 'Cantidad', value: codigos.length },
@@ -12856,7 +12910,7 @@ async function confirmarRenovacion() {
     const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify({
       action: 'contratar', renovacion: true,
       codigos, cliente: base.cliente, ejecutiva: base.ejecutiva, fin, valoresPorCodigo, artePorCodigo,
-      prepagoId: ppElegido_('rn'),
+      prepagoId: ppElegido_('rn'), mismaOV: ovElegido_('rn'),
       agenciaContratante: document.getElementById('rn-agencia').value.trim(), comisionAgencia: rnComision_(),
       pdfBase64: _rnPdfBase64, pdfNombre: _rnPdfFile ? _rnPdfFile.name : 'orden_renovacion.pdf'
     }) });
@@ -12870,7 +12924,7 @@ async function confirmarRenovacion() {
                 : { error: 'El servidor no respondió bien y la renovación NO se ve registrada completa. Revisa el estado de las vallas antes de reintentar.' };
     }
     if (json.error) throw new Error(json.error);
-    showToast(json.avisoCorreo ? '✅ Renovada — ⚠️ ' + json.avisoCorreo : '✅ Contratación renovada — email enviado', json.avisoCorreo ? 'info' : 'success');
+    showToast(json.avisoCorreo ? '✅ Renovada' + ctAvisoOk_(json) + ' — ⚠️ ' + json.avisoCorreo : '✅ Contratación renovada — email enviado' + ctAvisoOk_(json), json.avisoCorreo ? 'info' : 'success');
     mostrarCelebracionZaza('contratacion', '¡Contratación renovada!', json.avisoCorreo ? 'Se guardó bien, pero el correo de confirmación falló.' : 'Se envió el email a administración.', [
       { label: 'Vallas', value: codigos.length }, { label: 'Cliente', value: base.cliente }
     ]);
@@ -12952,7 +13006,7 @@ async function confirmarContratacion(codigo) {
         action: 'contratar',
         codigo, cliente, ejecutiva, inicio, fin, valor, periodo, valorTotal, fotoUrl,
         agenciaContratante: agencia, comisionAgencia: comision,
-        prepagoId: ppElegido_('ct'),
+        prepagoId: ppElegido_('ct'), mismaOV: ovElegido_('ct'),
         pdfBase64: _pdfBase64,
         pdfNombre: _pdfFile ? _pdfFile.name : 'orden.pdf'
       })
@@ -15993,7 +16047,7 @@ async function confirmarContratoLEDMulti() {
       action: 'registrarContratoLEDMultiple', pantallas, materiales, cliente, ejecutiva, inicio, fin,
       spots: document.getElementById('lm-spots').value,
       tipo: esCanje ? 'CANJE' : (esBon ? 'BONIFICADA' : 'PAGADA'),
-      prepagoId: (esBon || esCanje) ? '' : ppElegido_('lm'),
+      prepagoId: (esBon || esCanje) ? '' : ppElegido_('lm'), mismaOV: (esBon || esCanje) ? '' : ovElegido_('lm'),
       marca: esCanje ? (document.getElementById('lm-canje-marca')?.value || '').trim().toUpperCase() : '',
       motivoBonif: esBon ? document.getElementById('lm-bonif-motivo').value : '', detalleBonif: esBon ? document.getElementById('lm-bonif-detalle').value.trim() : '',
       refCompra: esBon ? (document.getElementById('lm-bonif-ref')?.value || '').trim() : '',
@@ -16023,7 +16077,7 @@ async function confirmarContratoLEDMulti() {
       return;
     }
     if (esCanje) showToast('🔄 Canje ALACC registrado: ' + (json.canje || 0) + ' en canje' + (json.excedentes ? ' · ' + json.excedentes + ' como excedente pagado' : '') + (json.avisoCorreo ? ' · ⚠️ ' + json.avisoCorreo : ''), json.avisoCorreo ? 'info' : 'success');
-    else showToast(json.avisoCorreo ? '✅ ' + pantallas.length + ' contratos LED creados — ⚠️ ' + json.avisoCorreo : '✅ ' + pantallas.length + ' contratos LED creados — correo enviado', json.avisoCorreo ? 'info' : 'success');
+    else showToast(json.avisoCorreo ? '✅ ' + pantallas.length + ' contratos LED creados' + ctAvisoOk_(json) + ' — ⚠️ ' + json.avisoCorreo : '✅ ' + pantallas.length + ' contratos LED creados — correo enviado' + ctAvisoOk_(json), json.avisoCorreo ? 'info' : 'success');
     mostrarCelebracionZaza('contratacion-multi', '¡Contratación múltiple LED lista!', json.avisoCorreo ? 'Se guardó bien, pero el correo de confirmación falló.' : 'Se envió un solo correo con la orden.', [
       { label: 'Pantallas', value: pantallas.length }, { label: 'Cliente', value: cliente }
     ]);
@@ -16968,7 +17022,7 @@ async function confirmarContratoLED() {
       action:'registrarContratoLED', playerId, nombrePantalla, ciudad, cliente, ejecutiva,
       spots, periodo, inicio, fin, valorMensual, valorTotal, programaVNNOX,
       agenciaContratante, comisionAgencia, contratadoPor, valor15, valor7, valor1,
-      prepagoId: ppElegido_('led'),
+      prepagoId: ppElegido_('led'), mismaOV: ovElegido_('led'),
       pdfBase64: _ledPdfBase64, pdfNombre: _ledPdfFile ? _ledPdfFile.name : 'orden.pdf',
       solicitante: _usuarioActual
     })});
