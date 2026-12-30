@@ -5481,7 +5481,7 @@ function qzwCalcCortoHTML_(k, w) {
   const tipo = qzwEsProd_(w) ? 'producción' : String(w.tipoCliente || '').toLowerCase();
   const neto = Number(w.ventaNeta) || 0, base = w.netoPostAgencia != null ? Number(w.netoPostAgencia) || 0 : neto;
   const partes = [caja('Neto facturado', M(neto), n ? n + (n === 1 ? ' factura' : ' facturas') : '')];
-  if (Math.abs(base - neto) > 0.005) partes.push(op('→'), caja('Base comisión', M(base), 'después de agencia'));
+  if (Math.abs(base - neto) > 0.005) partes.push(op('−'), caja('Descuento de agencia', '-' + M(neto - base), ''), op('='), caja('Base comisión', M(base), ''));
   partes.push(op('×'), caja('Comisiona', P(w.comisionPct), tipo ? 'marca ' + tipo : ''), op('='), caja('Comisión', M(w.comisionMonto), '', true));
   return '<div style="' + QZW_FAC_CARD + '"><div style="font-size:12.5px;font-weight:900">🧮 Cómo se calcula</div>' +
     '<div style="display:flex;gap:4px;align-items:stretch;overflow-x:auto;margin-top:8px">' + partes.join('') + '</div>' +
@@ -5805,6 +5805,35 @@ function qzDesgloseHTML_(d, filas, ej) {
     '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="' + th + ';text-align:left">Tipo</th>' + cols.map(c => '<th style="' + th + '">' + c[0] + '</th>').join('') + (pc ? '<th style="' + th + '">× %</th><th style="' + th + '">= Comisión</th>' : '') + '</tr></thead><tbody>' +
     filasPc() + '</tbody></table></div>' + pasos + '</div>';
 }
+// (2026-12-30) "Lo facturado en el mes" para la ejecutiva: neto → base → % → comisión, sin agencia ni over.
+function qzResumenCortoHTML_(filas, ej) {
+  const M = n => (n < 0 ? '-$' : '$') + Math.abs(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const P = n => (n * 100).toLocaleString('es-EC', { maximumFractionDigits: 2 }) + '%';
+  const g = {}, orden = [];
+  filas.forEach(f => {
+    const prod = qzwEsProd_(f), pct = Math.round((Number(f.comisionPct) || 0) * 10000) / 10000, k = (prod ? 'P' : 'A') + '|' + pct;
+    if (!g[k]) { g[k] = { prod, pct, tipos: new Set(), n: 0, neto: 0, base: 0, com: 0 }; orden.push(k); }
+    const x = g[k], neto = Number(f.ventaNeta) || 0;
+    x.tipos.add(prod ? 'PRODUCCIÓN' : String(f.tipoCliente || '').toUpperCase()); x.n++; x.neto += neto;
+    x.base += f.netoPostAgencia != null ? Number(f.netoPostAgencia) || 0 : neto; x.com += Number(f.comisionMonto) || 0;
+  });
+  const grupos = orden.map(k => g[k]).sort((a, b) => a.prod - b.prod || a.pct - b.pct);
+  if (!grupos.length) return '';
+  const nom = x => x.prod ? 'Producción' : 'Alquiler · ' + [...x.tipos].map(t => t === 'PASIVO' ? 'pasivo' : t === 'NUEVO' ? 'nuevo' : t === 'RECURRENTE' ? 'recurrente' : t.toLowerCase()).sort().join(' / ');
+  const th = 'padding:8px 6px;font-size:9.5px;font-weight:800;letter-spacing:.04em;color:var(--muted);text-align:right;text-transform:uppercase;border-bottom:1px solid var(--border);vertical-align:bottom';
+  const td = 'padding:9px 6px;text-align:right;font-family:\'DM Mono\',monospace;font-size:12.5px;white-space:nowrap';
+  const fila = (lab, color, o, tot) => '<tr style="' + (tot ? 'border-top:2px solid var(--border);font-weight:800' : '') + '"><td style="padding:9px 10px;font-weight:800;white-space:nowrap"><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:' + color + ';margin-right:7px"></span>' + lab + '</td>' +
+    '<td style="' + td + ';color:var(--muted)">' + o.n + '</td><td style="' + td + '">' + M(o.neto) + '</td><td style="' + td + ';color:' + (o.neto - o.base > 0.004 ? '#f87171' : 'var(--muted)') + '">' + (o.neto - o.base > 0.004 ? '-' + M(o.neto - o.base) : '$0.00') + '</td><td style="' + td + ';color:var(--accent)">' + M(o.base) + '</td>' +
+    '<td style="' + td + ';color:var(--muted)">' + (o.pct == null ? '—' : P(o.pct)) + '</td><td style="' + td + ';color:var(--accent);font-weight:800">' + M(o.com) + '</td></tr>';
+  const tot = grupos.reduce((a, x) => ({ n: a.n + x.n, neto: a.neto + x.neto, base: a.base + x.base, com: a.com + x.com, pct: null }), { n: 0, neto: 0, base: 0, com: 0, pct: null });
+  const idP = 'pasos_' + String(ej || '').replace(/[^A-Z0-9]/gi, '_');
+  _qzwReal[idP] = filas.map(qzwClaveFila_);
+  return '<div style="background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:14px">' +
+    '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin-bottom:8px"><div style="font-size:13px;font-weight:900">🧾 LO FACTURADO EN EL MES</div><div style="font-size:11px;color:var(--muted)"><b style="color:var(--text)">Neto facturado − descuento de agencia = Base comisión × % = Comisión</b> · Todo sin IVA</div></div>' +
+    '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="' + th + ';text-align:left">Tipo</th><th style="' + th + '">Marcas</th><th style="' + th + '">Neto facturado</th><th style="' + th + '">− Descuento de agencia</th><th style="' + th + '">= Base comisión</th><th style="' + th + '">× %</th><th style="' + th + '">= Comisión</th></tr></thead><tbody>' +
+    grupos.map(x => fila(nom(x), x.prod ? '#f472b6' : '#60a5fa', x)).join('') + (grupos.length > 1 ? fila('Total', 'var(--accent)', tot, true) : '') + '</tbody></table></div>' +
+    '<div data-qzwpasos="' + idP + '" data-est="' + tot.com + '">' + qzwPasosRealHTML_(idP, tot.com) + '</div></div>';
+}
 // (2026-12-28) % y comisión por tipo. El alquiler se parte en filas cuando tiene más de un % (desde nov: 2% recurrente, 3% nuevo/pasivo).
 function qzDesgloseGrupos_(filas, d) {
   const g = {}, orden = [];
@@ -6008,8 +6037,11 @@ function qzPintarWallet() {
         '<div><div style="font-weight:900;font-size:13px;color:var(--text)">COMISIÓN DE ' + esc(quien) + ' · ' + esc(cbwMesTxt_(qzWalletMes)) + '</div><div style="font-size:10.5px;color:var(--muted);margin-top:3px">Estimado = todo lo facturado · Real = cobrado dentro de plazo + gracia (lo que se paga)</div></div>' +
         '<div data-qzwreal="__conta" data-est="' + totC + '" data-grande style="margin-left:auto;flex-shrink:0">' + qzwResumenHTML_('__conta', totC, true) + '</div></div>';
     }
-    const ejD = filas[0] && filas[0].ejecutiva, conDesglose = !!(qzWalletData.desglose && ejD && qzWalletData.desglose[ejD]);
-    if (!conDesglose) html += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px">' +
+    // (2026-12-30) En "ver como" Jorge ve lo mismo que la ejecutiva (sin desglose de agencia).
+    const ejD = filas[0] && filas[0].ejecutiva, conDesglose = !!(qzWalletData.desglose && ejD && qzWalletData.desglose[ejD]) && !nxComo_();
+    const corto = !conDesglose && !nxEsConta_() && ejD && NX_LIQ_EJ.includes(String(ejD).toUpperCase());
+    if (corto) html += qzResumenCortoHTML_(filas, ejD);
+    else if (!conDesglose) html += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px">' +
       (nxEsConta_() ? '' : tarjeta('TU COMISIÓN DEL MES', '$' + tot('comisionMonto').toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), 'var(--accent)')) +
       tarjeta('VENTA DE ALQUILERES · NETO SIN IVA', '$' + (tot('ventaNeta') - ventaProd).toLocaleString(undefined, { maximumFractionDigits: 0 })) +
       (filas.some(qzwEsProd_) ? tarjeta('PRODUCCIÓN · NETO SIN IVA', '$' + ventaProd.toLocaleString(undefined, { maximumFractionDigits: 0 }), '#f472b6') : '') +
