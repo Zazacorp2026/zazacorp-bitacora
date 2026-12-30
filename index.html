@@ -2418,15 +2418,20 @@ async function cbwLiqExcel_() {
     ws.getCell('A2').value = cor; ws.getCell('A2').font = fuente({ size: 10, color: { argb: GR } });
     ws.getCell('A3').value = 'Solo se paga comisión si el cliente pagó dentro de su plazo + gracia. Este archivo es solo para leer: los pagos se registran en Nexus con "Registrar abonos".'; ws.getCell('A3').font = fuente({ size: 10, color: { argb: GR } });
     // tabla por mes (fila 12 en adelante); los totales de arriba son fórmulas que apuntan a ella
-    const T0 = 12, cab = ws.getRow(T0 - 1); cab.values = ['Mes', 'Facturas', 'Comisión ganada', 'Pagado', 'Falta por pagar', 'Estado'];
+    // (2026-12-30, Jorge) La tabla va por MES FACTURADO, como el Wallet. El mes en que se paga sigue en "Detalle por factura".
+    const porFac = {}; lista.forEach(x => x.filas.forEach(f => { const y = porFac[f.mes] = porFac[f.mes] || { m: f.mes, filas: [], com: 0, pag: 0 }; y.filas.push(f); y.com += R(cbwCom_(f)); y.pag += f.liq ? f.liq.com : 0; }));
+    const listaF = Object.keys(porFac).sort().map(k => Object.assign(porFac[k], { com: R(porFac[k].com), pag: R(porFac[k].pag) }));
+    const T0 = 12, cab = ws.getRow(T0 - 1); cab.values = ['Mes facturado', 'Facturas', 'Comisión ganada', 'Ya pagado', 'Falta por pagar', 'Estado'];
     cab.eachCell((c, i) => { c.font = fuente({ bold: true, color: { argb: 'FFFFFFFF' } }); c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: AZ } }; c.alignment = { horizontal: i > 1 ? 'right' : 'left', vertical: 'middle' }; }); cab.height = 22;
-    ws.getCell('A' + (T0 - 2)).value = 'MES POR MES'; ws.getCell('A' + (T0 - 2)).font = fuente({ bold: true, size: 11 });
-    lista.forEach((x, i) => {
+    ws.getCell('A' + (T0 - 2)).value = 'MES POR MES (según el mes en que se facturó, como en el Wallet)'; ws.getCell('A' + (T0 - 2)).font = fuente({ bold: true, size: 11 });
+    listaF.forEach((x, i) => {
       const n = T0 + i, r = ws.getRow(n);
       r.values = [cbwMesTxt_(x.m), x.filas.length, x.com, x.pag, { formula: 'C' + n + '-D' + n }, { formula: 'IF(ABS(E' + n + ')<0.005,"Pagado",IF(E' + n + '<0,"Pagado de más",IF(D' + n + '>0,"Parcial","Pendiente")))' }];
       ['C', 'D', 'E'].forEach(l => { ws.getCell(l + n).numFmt = M; }); ws.getCell('F' + n).alignment = { horizontal: 'right' };
     });
-    const uM = T0 + lista.length - 1, tM = total(ws, T0, uM, ['B', 'C', 'D', 'E']);
+    const uM = T0 + listaF.length - 1, tM = total(ws, T0, uM, ['B', 'C', 'D', 'E']);
+    ws.getCell('A' + (tM + 1)).value = 'Comisión ganada = de facturas que el cliente pagó a tiempo. Ya pagado = abonos a la ejecutiva aplicados a esas facturas (lo más antiguo primero). La comisión se cobra en el mes en que pagó el cliente: ver columna "Mes a pagar" en Detalle por factura.';
+    ws.getCell('A' + (tM + 1)).font = fuente({ size: 9, color: { argb: GR } });
     ['C', 'D', 'E'].forEach(l => { ws.getCell(l + tM).numFmt = M; });
     // pintar estado
     for (let n = T0; n <= uM; n++) ws.addConditionalFormatting({ ref: 'F' + n, rules: [
@@ -2440,7 +2445,7 @@ async function cbwLiqExcel_() {
     ['A7', 'B7', 'C7', 'D7', 'E7'].forEach(k => { ws.getCell(k).border = { top: { style: 'medium' } }; });
     big(7, 'FALTA POR PAGAR', 'E' + tM, 'FFDC2626', true); ws.getRow(7).height = 28;
     // notas informativas debajo de la tabla
-    let n = tM + 2;
+    let n = tM + 3;
     const nota = (lab, v, sub) => { ws.getCell('A' + n).value = lab; ws.getCell('A' + n).font = fuente({ bold: true }); ws.getCell('E' + n).value = v; ws.getCell('E' + n).numFmt = M; ws.getCell('E' + n).font = fuente({ bold: true }); if (sub) { ws.getCell('A' + (n + 1)).value = sub; ws.getCell('A' + (n + 1)).font = fuente({ size: 9, color: { argb: GR } }); n++; } n++; };
     ws.getCell('A' + n).value = 'PARA TENER EN CUENTA (no se suma a lo que falta)'; ws.getCell('A' + n).font = fuente({ bold: true, size: 11 }); n++;
     if (adelanto >= 0.01) nota('Pagado por adelantado', adelanto, 'Abonos que todavía no cubren comisión ganada; se aplican solos cuando gane más.');
