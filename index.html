@@ -2231,7 +2231,7 @@ function cbwCuadreHTML_(o, m2) {
     (suma ? '<div style="font-size:11.5px;color:var(--muted);margin-top:10px;' + MONO + '">' + suma + '</div>' : '') + '</div>';
 }
 function cbwLiqDatos_(d) {
-  const hay = f => cbwCom_(f) != null, ejs = [...new Set(d.filas.filter(hay).map(f => f.ej))].sort(), ej = ejs.includes(_cbw.ej) ? _cbw.ej : ejs.includes('ZULIA') ? 'ZULIA' : ejs[0] || '';
+  const hay = f => cbwCom_(f) != null && !f.prod0, ejs = [...new Set(d.filas.filter(hay).map(f => f.ej))].sort(), ej = ejs.includes(_cbw.ej) ? _cbw.ej : ejs.includes('ZULIA') ? 'ZULIA' : ejs[0] || '';
   const filas = d.filas.filter(f => hay(f) && f.ej === ej), meses = {}, antes = [];
   filas.forEach(f => {
     const m = cbwMesPago_(f); if (!m) { if (f.liq) antes.push(f); return; }
@@ -5386,6 +5386,7 @@ async function qzwEstadoCargar_() {
 }
 // r: 0 fuera de plazo · 1 por confirmar · 2 por cobrar · 3 cobrada/por pagarte · 4 pagada (para ordenar: sale el más atrasado)
 function qzwEstFactura_(f) {
+  if (f.prod0) return { r: 5, k: 'no se paga', t: 'No se paga · producción ago–oct 2026', c: '#9ca3af', i: '🚫' }; // (2026-12-30) acuerdo: 0%
   const com = cbwCom_(f) != null;
   if (f.liq) return { r: 4, k: 'pagada', t: cbwPagadaTxt_(f), c: '#22d3ee', i: '💵' };
   if (f.est === 'GANADA') return { r: 3, k: com ? 'por pagarte' : 'cobrada', t: com ? 'Cobrada · por pagarte' : 'Cobrada', c: '#10b981', i: '✅' };
