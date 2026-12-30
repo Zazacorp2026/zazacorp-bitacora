@@ -14332,7 +14332,33 @@ function mostrarCelebracionZaza(tipo, titulo, subtitulo, filas) {
   }
 }
 
+// Ventana centrada para errores. Si ya hay una abierta, agrega el mensaje nuevo (sin repetir) en vez de abrir otra.
+function nxErrorVentana_(msg) {
+  const txt = String(msg == null ? '' : msg).replace(/^❌\s*/, '').trim() || 'Ocurrió un error';
+  let ov = document.getElementById('nxErr');
+  if (ov) {
+    const lista = ov.querySelector('[data-lista]');
+    if (![...lista.children].some(e => e.dataset.t === txt)) { const d = document.createElement('div'); d.dataset.t = txt; d.style.cssText = 'padding-top:10px;border-top:1px solid var(--border)'; d.innerHTML = nxTxtHTML_(txt); lista.appendChild(d); }
+    return;
+  }
+  ov = document.createElement('div'); ov.id = 'nxErr';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:20050;display:flex;align-items:center;justify-content:center;padding:16px';
+  ov.innerHTML = '<div role="alertdialog" aria-modal="true" style="background:var(--surface2);border:1px solid var(--red);border-radius:14px;width:460px;max-width:100%;box-shadow:0 20px 60px rgba(0,0,0,.6);overflow:hidden">' +
+    '<div style="padding:16px 18px 12px;border-bottom:1px solid var(--border);display:flex;gap:10px;align-items:center"><div style="flex:1;font-weight:800;font-size:15px;color:var(--red)">❌ No se pudo completar</div>' +
+    '<button data-x aria-label="Cerrar" style="background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;line-height:1">✕</button></div>' +
+    '<div data-lista style="padding:14px 18px;display:flex;flex-direction:column;gap:10px;font-size:13px;line-height:1.55;color:var(--text);max-height:60vh;overflow:auto"><div data-t="' + esc(txt) + '">' + nxTxtHTML_(txt) + '</div></div>' +
+    '<div style="padding:12px 18px;border-top:1px solid var(--border);display:flex;justify-content:flex-end"><button data-x data-ok style="padding:9px 20px;border-radius:8px;border:none;background:var(--accent);color:#000;font-weight:800;cursor:pointer;font-family:inherit">Entendido</button></div></div>';
+  document.body.appendChild(ov);
+  const fin = () => { document.removeEventListener('keydown', tecla, true); ov.remove(); };
+  const tecla = e => { if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); fin(); } };
+  document.addEventListener('keydown', tecla, true);
+  ov.querySelectorAll('[data-x]').forEach(b => b.onclick = fin);
+  ov.onclick = e => { if (e.target === ov) fin(); };
+  setTimeout(() => { const b = ov.querySelector('[data-ok]'); if (b) b.focus(); }, 50);
+}
 function showToast(msg, type = 'info') {
+  // (2026-12-30) Los errores van en una ventana centrada con botón para cerrar (no un aviso de 3 segundos en la esquina).
+  if (type === 'error') return nxErrorVentana_(msg);
   const t = document.getElementById('toast');
   t.textContent = msg;
   t.className = 'toast show ' + type;
