@@ -1950,12 +1950,12 @@ function cbwPintar_() {
     (admin ? '<button onclick="cbIrSubir_()" style="' + PP_BTN_PRI + '">Ir a subirlo</button>' : '') + '</div>';
   const conCom = base.filter(f => cbwCom_(f) != null), m2 = n => '$' + (Math.round((n || 0) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   if (conCom.length) {
-    const s = e => conCom.filter(f => f.est === e), t = e => s(e).reduce((a, f) => a + cbwCom_(f), 0);
-    const c = (l, e, col, sub) => ppKpi_(l, m2(t(e)), s(e).length + ' facturas · ' + sub, col);
-    const tot = conCom.reduce((a, f) => a + cbwCom_(f), 0), prod = conCom.reduce((a, f) => a + ((f.previa != null ? f.previaProd : f.comProd) || 0), 0);
-    const totalW = ppKpi_('Total del Wallet', m2(tot), prod ? 'alquiler ' + m2(tot - prod) + ' · producción ' + m2(prod) : 'suma de los otros cuadros', 'var(--accent)');
+    const s = e => conCom.filter(f => f.est === e), t = e => cbwR2_(s(e).reduce((a, f) => a + cbwR2_(cbwCom_(f)), 0));
+    const tot = cbwR2_(conCom.reduce((a, f) => a + cbwR2_(cbwCom_(f)), 0)), prod = conCom.reduce((a, f) => a + ((f.previa != null ? f.previaProd : f.comProd) || 0), 0);
+    const ejsC = [...new Set(conCom.map(f => f.ej))], pagado = cbwR2_(conCom.reduce((a, f) => a + (f.liq ? f.liq.com : 0), 0));
     h += (jefe ? '<div style="font-size:11.5px;color:var(--muted);margin-bottom:6px">Comisión de ' + esc([...new Set(conCom.map(f => f.ej))].join(', ')) + '</div>' : '') +
-      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px">' + totalW + c('Ganada', 'GANADA', '#10b981', 'cobradas dentro del límite') + c('Por ganar', 'POR_GANAR', '#60a5fa', 'todavía a tiempo') + c('Perdida', 'PERDIDA', '#ef4444', 'fuera de plazo') + c('Por confirmar', 'CONFIRMAR', '', 'falta un dato') + '</div>';
+      cbwCuadreHTML_({ total: tot, subTotal: prod ? 'alquiler ' + m2(tot - prod) + ' · producción ' + m2(prod) : 'todo lo facturado', ganada: t('GANADA'), nGanada: s('GANADA').length, porGanar: t('POR_GANAR'), nPorGanar: s('POR_GANAR').length, confirmar: t('CONFIRMAR'), nConfirmar: s('CONFIRMAR').length, perdida: t('PERDIDA'), nPerdida: s('PERDIDA').length,
+        pagado: jefe && ejsC.length === 1 && NX_CONTA_VE.map(x => String(x).toUpperCase()).includes(String(ejsC[0]).toUpperCase()) ? pagado : null, nom: ejsC.length === 1 ? ejsC[0].charAt(0) + ejsC[0].slice(1).toLowerCase() : '' }, m2);
   }
   // ¿De lo facturado, cuánto se cobró? Todo con IVA, para que facturado = cobrado + por cobrar + sin dato
   const real = base.filter(f => f.factura !== '—'), sT = (a, g) => a.reduce((t, f) => t + g(f), 0), con = real.filter(f => f.cobro), sinD = real.filter(f => !f.cobro), deben = con.filter(f => f.cobro !== 'SI');
@@ -2187,6 +2187,16 @@ function cbwGraciaTxt_(d) {
   if (tramos.length <= 1) return cbwDias_(tramos.length ? tramos[0].v : g) + ' de gracia';
   return tramos.map((t, i) => cbwDias_(t.v) + (i === 0 ? ' hasta ' + mt(t.hasta) : i === tramos.length - 1 ? ' desde ' + mt(t.desde) : ' de ' + mt(t.desde) + ' a ' + mt(t.hasta))).join(' · ');
 }
+// (2026-12-30) Cuadre de la comisión, igual en Cobranza y Liquidación:
+// Total del Wallet = Ganada + Por ganar + Por confirmar + No se paga  ·  Ganada − Ya pagado = Por pagar.
+function cbwCuadreHTML_(o, m2) {
+  const op = t => '<div style="align-self:center;font-size:20px;font-weight:900;color:var(--muted);padding:0 2px">' + t + '</div>';
+  const k = (l, v, n, col, borde) => '<div style="flex:1 1 150px;min-width:140px">' + ppKpi_(l, m2(v), n, col, borde) + '</div>';
+  const fila = (tit, partes) => '<div style="font-size:10.5px;font-weight:800;color:var(--muted);letter-spacing:.04em;margin:0 0 5px 2px">' + tit + '</div><div style="display:flex;gap:6px;align-items:stretch;overflow-x:auto;margin-bottom:12px">' + partes.join('') + '</div>';
+  let h = fila('DE DÓNDE SALE EL TOTAL', [k('Total del Wallet', o.total, o.subTotal || 'todo lo facturado', 'var(--accent)'), op('='), k('Ganada', o.ganada, o.nGanada + ' facturas · cobradas a tiempo', '#10b981'), op('+'), k('Por ganar', o.porGanar, o.nPorGanar + ' facturas · aún a tiempo', '#60a5fa'), op('+'), k('Por confirmar', o.confirmar, o.nConfirmar + ' facturas · falta un dato', ''), op('+'), k('No se paga', o.perdida, o.nPerdida + ' facturas · fuera de plazo', '#ef4444')]);
+  if (o.pagado != null) h += fila('LO GANADO Y LO PAGADO', [k('Ganada', o.ganada, 'cobradas a tiempo', '#10b981'), op('−'), k('Ya pagado' + (o.nom ? ' a ' + esc(o.nom) : ''), o.pagado, 'registrado en Nexus (abonos)', '#10b981'), op('='), k('Por pagar', o.ganada - o.pagado, o.ganada - o.pagado < -0.004 ? 'se pagó de más' : 'lo que falta pagar', 'var(--accent)', 'var(--accent)'), '<div style="flex:2 1 300px"></div>']);
+  return h;
+}
 function cbwLiqDatos_(d) {
   const hay = f => cbwCom_(f) != null, ejs = [...new Set(d.filas.filter(hay).map(f => f.ej))].sort(), ej = ejs.includes(_cbw.ej) ? _cbw.ej : ejs.includes('ZULIA') ? 'ZULIA' : ejs[0] || '';
   const filas = d.filas.filter(f => hay(f) && f.ej === ej), meses = {}, antes = [];
@@ -2210,8 +2220,8 @@ function cbwLiq_(d) {
     '<button id="cbwLiqXls" onclick="cbwLiqExcel_()" style="' + PP_BTN_PRI + '">⬇ Estado de cuenta (Excel)</button></div>';
   h += cbwAbonosHtml_(d, ej, m2);
   if (!d.corte) h += '<div style="' + PP_CARD + ';color:var(--muted)">Falta el reporte de cobros: súbelo en Configuración/Otros → Plazos y cobros.</div>';
-  h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px">' + ppKpi_('Por pagar', m2(sum('debe')), 'clientes que pagaron a tiempo', 'var(--accent)') + ppKpi_('Ya pagado a ' + esc(nom), m2(sum('pag') + pagAntes), 'registrado en Nexus', '#10b981') +
-    ppKpi_('Por ganar', m2(t('POR_GANAR')), n('POR_GANAR') + 'aún a tiempo', '#60a5fa') + ppKpi_('Por confirmar', m2(t('CONFIRMAR')), n('CONFIRMAR') + 'falta un dato', '') + ppKpi_('No se paga', m2(t('PERDIDA')), n('PERDIDA') + 'fuera de plazo', '#ef4444') + '</div>';
+  { const tr = e => cbwR2_(s(e).reduce((a, f) => a + cbwR2_(cbwCom_(f) || 0), 0)), gan = cbwR2_(sum('com')), pg = cbwR2_(sum('pag') + pagAntes);
+    h += cbwCuadreHTML_({ total: cbwR2_(gan + tr('POR_GANAR') + tr('CONFIRMAR') + tr('PERDIDA')), ganada: gan, nGanada: lista.reduce((a, x) => a + x.filas.length, 0), porGanar: tr('POR_GANAR'), nPorGanar: s('POR_GANAR').length, confirmar: tr('CONFIRMAR'), nConfirmar: s('CONFIRMAR').length, perdida: tr('PERDIDA'), nPerdida: s('PERDIDA').length, pagado: pg, nom }, m2); }
   const cab = ['Mes', 'Facturas', 'Alquiler', 'Producción', 'Comisión', 'Pagado', 'Por pagar', ''], num = f => esc(f.factura.replace(/^\d{3}-\d{3}-0*/, ''));
   const titulo = (a, b) => '<tr><td colspan="8" style="' + TD + ';white-space:normal;background:var(--surface2);font-size:12px"><b>' + a + '</b> <span style="color:var(--muted)">· ' + b + '</span></td></tr>';
   const fila = x => {
@@ -5395,7 +5405,7 @@ function qzwCalcMarcaHTML_(k) {
   if (!m || !w) return '';
   const M = n => (n < 0 ? '-$' : '$') + Math.abs(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const P = n => (n * 100).toLocaleString('es-EC', { maximumFractionDigits: 2 }) + ' %';
-  const caja = (lab, v, col, sub, fuerte) => '<div style="flex:1 1 0;min-width:84px;background:' + (fuerte ? 'rgba(245,158,11,.1)' : 'var(--surface)') + ';border:1px solid ' + (fuerte ? 'var(--accent)' : 'var(--border)') + ';border-radius:9px;padding:7px 9px">' +
+  const caja = (lab, v, col, sub, fuerte, cls) => '<div' + (cls ? ' class="' + cls + '"' : '') + ' style="flex:1 1 0;min-width:84px;background:' + (fuerte ? 'rgba(245,158,11,.1)' : 'var(--surface)') + ';border:1px solid ' + (fuerte ? 'var(--accent)' : 'var(--border)') + ';border-radius:9px;padding:7px 9px">' +
     '<div style="font-size:9.5px;font-weight:800;letter-spacing:.05em;color:var(--muted);text-transform:uppercase;white-space:nowrap">' + lab + '</div>' +
     '<div style="font-family:\'DM Mono\',monospace;font-size:13.5px;font-weight:800;color:' + col + ';margin-top:2px;white-space:nowrap">' + v + '</div>' +
     (sub ? '<div style="font-size:10px;color:var(--muted);margin-top:1px;white-space:nowrap">' + sub + '</div>' : '') + '</div>';
@@ -5404,7 +5414,7 @@ function qzwCalcMarcaHTML_(k) {
   const ag = !!m.agencia, tipo = qzwEsProd_(w) ? 'producción' : String(w.tipoCliente || '').toLowerCase();
   const nf = m.n + (m.n === 1 ? ' factura' : ' facturas');
   const pasoCom = ag
-    ? fila('1 · TU COMISIÓN', [caja('Bruto', M(m.bruto), 'var(--text)', nf), op('−'), caja('Com. agencia ' + P(qzwAgInfo_(m).pct), M(qzwAgInfo_(m).monto), qzwAgInfo_(m).monto ? '#f87171' : 'var(--muted)', qzwAgInfo_(m).fuente === 'factura' ? 'descontada en la factura' : qzwAgInfo_(m).fuente === 'Nexus · aparte' ? '% de Nexus: nos la factura aparte' : qzwAgInfo_(m).fuente ? 'factura + % de Nexus' : 'sin comisión'), op('−'), caja('Over ' + P(m.overPct || 0), M(m.over), m.over ? '#fb923c' : 'var(--muted)', '% de Nexus'), op('='), caja('Base', M(m.base), 'var(--text)'), op('×'), caja('Comisiona', P(w.comisionPct), 'var(--text)', 'marca ' + tipo), op('='), caja('Comisión', M(w.comisionMonto), 'var(--accent)', '', true)])
+    ? fila('1 · TU COMISIÓN', [caja('Bruto', M(m.bruto), 'var(--text)', nf), op('−'), caja('Com. agencia ' + P(qzwAgInfo_(m).pct), M(qzwAgInfo_(m).monto), qzwAgInfo_(m).monto ? '#f87171' : 'var(--muted)', qzwAgInfo_(m).fuente === 'factura' ? 'descontada en la factura' : qzwAgInfo_(m).fuente === 'Nexus · aparte' ? '% de Nexus: nos la factura aparte' : qzwAgInfo_(m).fuente ? 'factura + % de Nexus' : 'sin comisión', false, 'qzw-conf'), op('−'), caja('Over ' + P(m.overPct || 0), M(m.over), m.over ? '#fb923c' : 'var(--muted)', '% de Nexus', false, 'qzw-conf'), op('='), caja('Base', M(m.base), 'var(--text)'), op('×'), caja('Comisiona', P(w.comisionPct), 'var(--text)', 'marca ' + tipo), op('='), caja('Comisión', M(w.comisionMonto), 'var(--accent)', '', true)])
     : fila('1 · TU COMISIÓN', (m.desc ? [caja('Bruto', M(m.bruto), 'var(--text)', nf), op('−'), caja('Descuento', M(m.desc), '#f87171', 'en la factura'), op('=')] : []).concat([caja('Base = neto sin IVA', M(m.base), 'var(--text)', m.desc ? 'cliente directo' : 'cliente directo · ' + nf), op('×'), caja('Comisiona', P(w.comisionPct), 'var(--text)', 'marca ' + tipo), op('='), caja('Comisión', M(w.comisionMonto), 'var(--accent)', '', true)]));
   const nota = ag ? '<div style="font-size:10.5px;color:var(--muted);margin-top:8px">Comisión de agencia: el descuento de la factura, o el % de Nexus si la agencia nos la factura aparte. El over siempre es con el % de Nexus.</div>' : '';
   const dif = Math.abs(m.base * w.comisionPct - w.comisionMonto) > 0.05 ? '<div style="font-size:10.5px;color:#fbbf24;margin-top:6px">⚠ La comisión congelada del mes no coincide con la facturación de hoy (¿se cargó o corrigió una factura después?). Recalcula el mes.</div>' : '';
@@ -5684,7 +5694,7 @@ function qzDesgloseHTML_(d, filas, ej) {
   const td = 'padding:9px 6px;text-align:right;font-family:\'DM Mono\',monospace;font-size:12.5px;white-space:nowrap';
   const col = { net2: 'var(--text)', neto: 'var(--text)', base: 'var(--accent)', agencia: '#f87171', ag: '#f87171', aparte: '#f87171', agt: '#f87171', over: '#fb923c', desc: '#f87171', iva: 'var(--muted)', total: 'var(--muted)', bruto: 'var(--text)', n: 'var(--muted)' };
   const fila = (lab, color, o, neg) => '<tr style="' + (neg ? 'border-top:2px solid var(--border);font-weight:800' : '') + '"><td style="padding:9px 10px;font-weight:800;white-space:nowrap"><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:' + color + ';margin-right:7px"></span>' + lab + '</td>' +
-    cols.map(c => '<td style="' + td + ';color:' + (c[1] !== 'n' && Math.abs(o[c[1]] || 0) < 0.005 ? 'var(--muted)' : col[c[1]]) + (neg ? ';font-weight:800' : '') + '">' + (c[1] === 'n' ? (o.n || 0) : ((c[2] === '−' && o[c[1]] > 0.004 ? '−' : '') + M(o[c[1]]))) + '</td>').join('') + '</tr>';
+    cols.map(c => '<td' + (c[1] === 'agt' || c[1] === 'net2' || c[1] === 'over' ? ' class="qzw-conf"' : '') + ' style="' + td + ';color:' + (c[1] !== 'n' && Math.abs(o[c[1]] || 0) < 0.005 ? 'var(--muted)' : col[c[1]]) + (neg ? ';font-weight:800' : '') + '">' + (c[1] === 'n' ? (o.n || 0) : ((c[2] === '−' && o[c[1]] > 0.004 ? '−' : '') + M(o[c[1]]))) + '</td>').join('') + '</tr>';
   // (2026-12-28) × % y = Comisión al final; si el alquiler tiene varios %, una fila por cada uno.
   const grupos = filas && filas.length ? qzDesgloseGrupos_(filas, d) : [], pc = grupos.length > 0;
   const P = n => (n * 100).toLocaleString('es-EC', { maximumFractionDigits: 2 }) + '%', tdC = td + ';color:var(--accent);font-weight:800';
@@ -5728,14 +5738,14 @@ function qzwSumM_(ms) { const o = { n: 0, bruto: 0, desc: 0, neto: 0, iva: 0, to
 function qzwCeldasD_(m, fuerte) {
   const M = n => (n < 0 ? '-$' : '$') + Math.abs(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const P = n => (n * 100).toLocaleString('es-EC', { maximumFractionDigits: 1 }) + '%';
-  const c = (v, col, sub) => '<span style="text-align:right;font-family:\'DM Mono\',monospace;font-size:' + (fuerte ? '12.5px;font-weight:800' : '12px') + ';color:' + col + ';white-space:nowrap">' + v + (sub ? '<span style="display:block;font-family:inherit;font-size:9.5px;color:var(--muted);font-weight:600">' + sub + '</span>' : '') + '</span>';
+  const c = (v, col, sub, cls) => '<span' + (cls ? ' class="' + cls + '"' : '') + ' style="text-align:right;font-family:\'DM Mono\',monospace;font-size:' + (fuerte ? '12.5px;font-weight:800' : '12px') + ';color:' + col + ';white-space:nowrap">' + v + (sub ? '<span style="display:block;font-family:inherit;font-size:9.5px;color:var(--muted);font-weight:600">' + sub + '</span>' : '') + '</span>';
   if (!m) return c('—', 'var(--muted)') + c('', '') + c('', '') + c('', '') + c('', '');
   const a = qzwAgInfo_(m), op = m.overPct != null ? m.overPct : (m.over && (m.bruto - a.monto) ? m.over / (m.bruto - a.monto) : 0);
   // Recorrido: Bruto − comisión de agencia (o descuento) = Neto − over = Base. El IVA no entra en la comisión.
   return c(M(m.bruto), 'var(--text)') +
-    c(a.monto ? '−' + M(a.monto) : M(0), a.monto ? '#f87171' : 'var(--muted)', a.monto ? P(a.pct) + (fuerte ? '' : ' · ' + a.fuente) : '') +
-    c(M(m.bruto - a.monto), 'var(--text)') +
-    c(m.over ? '−' + M(m.over) : M(0), m.over ? '#fb923c' : 'var(--muted)', m.over && op ? P(op) + (fuerte ? '' : ' · Nexus') : '') +
+    c(a.monto ? '−' + M(a.monto) : M(0), a.monto ? '#f87171' : 'var(--muted)', a.monto ? P(a.pct) + (fuerte ? '' : ' · ' + a.fuente) : '', 'qzw-conf') +
+    c(M(m.bruto - a.monto), 'var(--text)', '', 'qzw-conf') +
+    c(m.over ? '−' + M(m.over) : M(0), m.over ? '#fb923c' : 'var(--muted)', m.over && op ? P(op) + (fuerte ? '' : ' · Nexus') : '', 'qzw-conf') +
     c(M(m.base), 'var(--accent)');
 }
 function qzEncabezadoWalletD_() {
@@ -5807,6 +5817,31 @@ function qzTablaWalletBloque_(filas) {
   '</div></div>';
 }
 
+// (2026-12-30) Filtro por ejecutiva en Comisiones (solo Jorge): con una elegida se ve solo ella (sin la línea informativa
+// ni el panel de %), y se pueden difuminar agencia, neto después de agencia y over. Solo visual; se reinicia al recargar.
+let _qzwFiltroEj = '', _qzwModoZAg = true;
+(function () {
+  const st = document.createElement('style');
+  st.textContent = 'body.qzw-z #qzWalletComisionesPanel{display:none!important}' +
+    'body.qzw-z.qzw-zag .qzw-conf{filter:blur(7px);user-select:none;pointer-events:none}';
+  document.head.appendChild(st);
+})();
+function qzwAplicarModoZ_() {
+  document.body.classList.toggle('qzw-z', !!_qzwFiltroEj);
+  document.body.classList.toggle('qzw-zag', !!_qzwFiltroEj && _qzwModoZAg);
+}
+function qzwFiltrarEj_(v) { _qzwFiltroEj = v || ''; qzwAplicarModoZ_(); qzPintarWallet(); }
+function qzwToggleModoZAg_() { _qzwModoZAg = !_qzwModoZAg; qzwAplicarModoZ_(); const b = document.getElementById('qzwBtnAg'); if (b) b.outerHTML = qzwBtnAg_(); }
+function qzwBtnAg_() {
+  const on = _qzwModoZAg, col = '#f59e0b';
+  return '<button id="qzwBtnAg" onclick="qzwToggleModoZAg_()" style="background:' + (on ? col + '26' : 'transparent') + ';border:1px solid ' + (on ? col : 'var(--border)') + ';border-radius:8px;color:' + (on ? col : 'var(--muted)') + ';font-weight:800;font-size:12px;padding:7px 12px;cursor:pointer">' + (on ? '🙈 Agencia y over ocultos · toca para mostrarlos' : '👀 Agencia y over visibles · toca para ocultarlos') + '</button>';
+}
+function qzwBarraFiltroEj_(ejs) {
+  return '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px">' +
+    '<select aria-label="Ejecutiva" onchange="qzwFiltrarEj_(this.value)" style="background:var(--surface2);border:1px solid ' + (_qzwFiltroEj ? '#22d3ee' : 'var(--border)') + ';border-radius:8px;color:var(--text);padding:7px 8px;font-size:12px;font-family:inherit;font-weight:700">' +
+    '<option value="">👥 Todas las ejecutivas</option>' + ejs.map(e => '<option' + (e === _qzwFiltroEj ? ' selected' : '') + ' value="' + esc(e) + '">👤 ' + esc(e) + '</option>').join('') + '</select>' +
+    (_qzwFiltroEj ? qzwBtnAg_() : '') + '</div>';
+}
 function qzPintarWallet() {
   if (_cbw.on) return; // está abierta la vista Cobranza
   qzPintarComisionesPanel();
@@ -5844,14 +5879,17 @@ function qzPintarWallet() {
     const fPaga = filas.filter(f => esPaga(f.ejecutiva)), totalPaga = fPaga.reduce((s, f) => s + f.comisionMonto, 0);
     const info = Object.keys(porEjecutiva).filter(ej => !esPaga(ej)).sort(), totalInfo = filas.filter(f => !esPaga(f.ejecutiva)).reduce((s, f) => s + f.comisionMonto, 0);
     _qzwReal.__total = fPaga.map(qzwClaveFila_);
-    html += '<div style="background:rgba(245,158,11,.08);border:1px solid var(--accent);border-radius:10px;padding:12px 12px 12px 14px;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:16px">' +
+    if (_qzwFiltroEj && !porEjecutiva[_qzwFiltroEj]) { _qzwFiltroEj = ''; qzwAplicarModoZ_(); }
+    const fil = _qzwFiltroEj;
+    html += qzwBarraFiltroEj_(Object.keys(porEjecutiva).sort());
+    if (!fil || esPaga(fil)) html += '<div style="background:rgba(245,158,11,.08);border:1px solid var(--accent);border-radius:10px;padding:12px 12px 12px 14px;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:16px">' +
       '<div><div style="font-weight:900;font-size:13px;color:var(--text)">COMISIÓN A PAGAR · ' + esc([...new Set(fPaga.map(f => f.ejecutiva))].join(', ') || 'nadie este mes') + '</div><div style="font-size:10.5px;color:var(--muted);margin-top:3px">Estimado = todo lo facturado · Real = cobrado dentro de plazo + gracia (lo que se paga)</div></div>' +
       '<div data-qzwreal="__total" data-est="' + totalPaga + '" data-grande style="margin-left:auto;flex-shrink:0">' + qzwResumenHTML_('__total', totalPaga, true) + '</div></div>' +
-      (info.length ? '<div style="font-size:11px;color:var(--muted);margin:0 2px 10px">ℹ️ <b>Informativo, no se paga:</b> ' + info.map(ej => esc(ej) + ' ' + qzwResM_(porEjecutiva[ej].reduce((s, f) => s + f.comisionMonto, 0))).join(' · ') + ' — total <b>' + qzwResM_(totalInfo) + '</b></div>' : '');
+      (info.length && !fil ? '<div style="font-size:11px;color:var(--muted);margin:0 2px 10px">ℹ️ <b>Informativo, no se paga:</b> ' + info.map(ej => esc(ej) + ' ' + qzwResM_(porEjecutiva[ej].reduce((s, f) => s + f.comisionMonto, 0))).join(' · ') + ' — total <b>' + qzwResM_(totalInfo) + '</b></div>' : '');
     // Colapsado por ejecutiva — el detalle solo se arma/muestra al
     // hacer clic en el nombre, para no mostrar de entrada decenas de
     // filas de todas las ejecutivas a la vez.
-    Object.keys(porEjecutiva).sort().forEach(ej => {
+    Object.keys(porEjecutiva).sort().filter(ej => !fil || ej === fil).forEach(ej => {
       const subtotal = porEjecutiva[ej].reduce((s, f) => s + f.comisionMonto, 0);
       const idSafe = ej.replace(/[^A-Z0-9]/gi, '_');
       html += '<div style="border:1px solid var(--border);border-radius:10px;margin-bottom:8px;overflow:hidden">' +
@@ -5893,6 +5931,7 @@ function qzPintarWallet() {
     (esJorge ? ' · <span onclick="qzCongelarWalletMesUI(false)" style="color:var(--accent);cursor:pointer;text-decoration:underline">recalcular</span>' : '') + '</div>';
 
   board.innerHTML = html;
+  if (esJorge && _qzwFiltroEj) { const id = _qzwFiltroEj.replace(/[^A-Z0-9]/gi, '_'), dt = document.getElementById('qzWalletDetalle_' + id); if (dt && dt.style.display === 'none') qzToggleWalletEjecutiva(id); }
 }
 
 // ══════════════════════════════════════════════════════════════
