@@ -5410,10 +5410,10 @@ function qzwEstFactura_(f) {
   if (f.prod0) return { r: 5, k: 'no se paga', t: 'No se paga · producción ago–oct 2026', c: '#9ca3af', i: '🚫' }; // (2026-12-30) acuerdo: 0%
   const com = cbwCom_(f) != null;
   if (f.liq) return { r: 4, k: 'pagada', t: cbwPagadaTxt_(f), c: '#22d3ee', i: '💵' };
-  if (f.est === 'GANADA') return { r: 3, k: com ? 'por pagarte' : 'cobrada', t: com ? 'Cobrada · por pagarte' : 'Cobrada', c: '#10b981', i: '✅' };
+  if (f.est === 'GANADA') return { r: 3, k: com ? 'por pagarte' : 'cobrada a tiempo', t: com ? 'Cobrada a tiempo · por pagarte' : 'Cobrada a tiempo', c: '#10b981', i: '✅' };
   if (f.est === 'POR_GANAR') return { r: 2, k: 'por cobrar', t: f.cod === 'SUPUESTO_ORION' ? 'Por cobrar · se da por pagada el ' + ppFechaCorta_(f.pago) : f.cod === 'EN_GRACIA' ? (com ? 'Vencida · comisiona hasta ' + ppFechaCorta_(f.limite) : 'Vencida el ' + ppFechaCorta_(f.vence)) : 'Por cobrar · vence ' + ppFechaCorta_(f.vence), c: '#f59e0b', i: '⏳' };
-  if (f.est === 'PERDIDA') return com ? { r: 0, k: 'fuera de plazo', t: f.cobro === 'SI' ? (f.pago && f.dias != null && f.gracia != null && f.dias - f.gracia > 0 ? 'Pagó tarde · ' + (f.dias - f.gracia) + (f.dias - f.gracia === 1 ? ' día fuera' : ' días fuera') : 'Pagó tarde · no comisiona') : 'Fuera de plazo · no comisiona', c: '#ef4444', i: '⚠️' }
-    : { r: 0, k: 'fuera de plazo', t: f.cobro === 'SI' ? 'Cobrada tarde' : 'Vencida', c: '#9ca3af', i: '⚠️' };
+  if (f.est === 'PERDIDA') return com ? { r: 0, k: 'fuera del plazo de cobro', t: f.cobro === 'SI' ? (f.pago && f.dias != null && f.gracia != null && f.dias - f.gracia > 0 ? 'Cobrada fuera del plazo de cobro · ' + (f.dias - f.gracia) + (f.dias - f.gracia === 1 ? ' día' : ' días') : 'Cobrada fuera del plazo de cobro') : 'Vencida · fuera del plazo de cobro', c: '#ef4444', i: '⚠️' }
+    : { r: 0, k: 'fuera del plazo de cobro', t: f.cobro === 'SI' ? 'Cobrada fuera del plazo de cobro' : 'Vencida · fuera del plazo de cobro', c: '#9ca3af', i: '⚠️' };
   return { r: 1, k: 'por confirmar', t: 'Por confirmar', c: '#9ca3af', i: '❔' };
 }
 // Peor estado de una marca (o null si aún no hay datos / sin facturas).
@@ -5448,7 +5448,7 @@ function qzwEstadoClienteHTML_(ks) {
     cuenta[e.peor.k].n++;
   }
   if (!orden.length) return '';
-  return orden.sort((a, b) => cuenta[a].r - cuenta[b].r).map(x => '<span style="color:' + cuenta[x].c + ';font-weight:700">' + cuenta[x].n + ' ' + x + '</span>').join('<span style="color:var(--muted)"> · </span>');
+  return orden.sort((a, b) => cuenta[a].r - cuenta[b].r).map(x => '<span style="color:' + cuenta[x].c + ';font-weight:700">' + cuenta[x].n + ' ' + (cuenta[x].n > 1 && x === 'cobrada a tiempo' ? 'cobradas a tiempo' : x) + '</span>').join('<span style="color:var(--muted)"> · </span>');
 }
 // ── Detalle de cobro por factura (2026-12-22): facturada, plazo, gracia, cobrada y días excedidos, con barra de tiempo ──
 const _qzwAb = new Set();
@@ -5465,9 +5465,29 @@ function qzwDetHTML_(k) {
 // lo facturado (bruto − descuento = neto, + IVA) y la comisión (base − agencia − over × % = comisión).
 // (2026-12-23) Misma regla que qzPartesAgencia_ del servidor.
 function nxBaseAgLinea_(bruto, neto, com, over) { const t = Math.abs(bruto - neto) > 0.005 ? neto : bruto * (1 - com); return t * (1 - over); }
+function qzwCalcCortoHTML_(k, w) {
+  const M = n => (n < 0 ? '-$' : '$') + Math.abs(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const P = n => ((Number(n) || 0) * 100).toLocaleString('es-EC', { maximumFractionDigits: 2 }) + ' %';
+  const caja = (lab, v, sub, fuerte) => '<div style="flex:1 1 0;min-width:110px;background:' + (fuerte ? 'rgba(245,158,11,.1)' : 'var(--surface)') + ';border:1px solid ' + (fuerte ? 'var(--accent)' : 'var(--border)') + ';border-radius:9px;padding:7px 9px">' +
+    '<div style="font-size:9.5px;font-weight:800;letter-spacing:.05em;color:' + (fuerte ? 'var(--accent)' : 'var(--muted)') + ';text-transform:uppercase;white-space:nowrap">' + lab + '</div>' +
+    '<div style="font-family:\'DM Mono\',monospace;font-size:13.5px;font-weight:800;color:' + (fuerte ? 'var(--accent)' : 'var(--text)') + ';margin-top:2px;white-space:nowrap">' + v + '</div>' +
+    (sub ? '<div style="font-size:10px;color:var(--muted);margin-top:1px;white-space:nowrap">' + sub + '</div>' : '') + '</div>';
+  const op = t => '<div style="align-self:center;font-size:15px;font-weight:900;color:var(--muted);padding:0 1px">' + t + '</div>';
+  const e = qzwEstMarca_(k), n = e && !e.vacio ? e.todas.length : 0;
+  const tipo = qzwEsProd_(w) ? 'producción' : String(w.tipoCliente || '').toLowerCase();
+  const neto = Number(w.ventaNeta) || 0, base = w.netoPostAgencia != null ? Number(w.netoPostAgencia) || 0 : neto;
+  const partes = [caja('Neto facturado', M(neto), n ? n + (n === 1 ? ' factura' : ' facturas') : '')];
+  if (Math.abs(base - neto) > 0.005) partes.push(op('→'), caja('Base comisión', M(base), 'después de agencia'));
+  partes.push(op('×'), caja('Comisiona', P(w.comisionPct), tipo ? 'marca ' + tipo : ''), op('='), caja('Comisión', M(w.comisionMonto), '', true));
+  return '<div style="' + QZW_FAC_CARD + '"><div style="font-size:12.5px;font-weight:900">🧮 Cómo se calcula</div>' +
+    '<div style="display:flex;gap:4px;align-items:stretch;overflow-x:auto;margin-top:8px">' + partes.join('') + '</div>' +
+    '<div style="font-size:10.5px;color:var(--muted);margin-top:8px">Se paga solo si el cliente pagó dentro de su plazo + gracia (abajo).</div></div>';
+}
 function qzwCalcMarcaHTML_(k) {
   const d = qzWalletData && qzWalletData.desglose, w = (qzWalletData.filas || []).find(f => qzwClaveFila_(f) === k);
   const m = d && w && d[w.ejecutiva] && d[w.ejecutiva].marcas ? d[w.ejecutiva].marcas[k] : null;
+  // (2026-12-30) La ejecutiva (y Jorge en "ver como") ve la versión corta: neto → base → % → comisión, sin agencia ni over.
+  if (w && (!m || (typeof nxComo_ === 'function' && nxComo_()))) return qzwCalcCortoHTML_(k, w);
   if (!m || !w) return '';
   const M = n => (n < 0 ? '-$' : '$') + Math.abs(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const P = n => (n * 100).toLocaleString('es-EC', { maximumFractionDigits: 2 }) + ' %';
