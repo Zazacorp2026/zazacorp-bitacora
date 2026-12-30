@@ -1870,12 +1870,16 @@ async function cbArchivo_(ev) {
 // ── Wallet → Cobranza ──
 function cbwBoton_() {
   const b = (on, txt) => '<button onclick="cbwVer_(' + on + ')" style="' + PP_BTN + (String(_cbw.on) === String(on).replace(/'/g, '') ? ';border-color:var(--accent);color:var(--accent)' : '') + '">' + txt + '</button>';
-  return '<span style="display:inline-flex;gap:6px">' + b(false, '💰 Comisiones') + b(true, '⏱ Cobranza') + (qzEsAdmin() || nxEsConta_() ? b('\'liq\'', '💵 Liquidación') : '') + '</span>';
+  return '<span style="display:inline-flex;gap:6px">' + b(false, '💰 Comisiones') + b(true, '⏱ Cobranza') + (qzEsAdmin() || nxEsConta_() || cbwLiqEj_() ? b('\'liq\'', '💵 Liquidación') : '') + '</span>';
 }
+// (2026-12-30) Ejecutivas con acuerdo de comisión que ven su Liquidación (solo mirar). Igual que QZ_WALLET_ACUERDOS del servidor.
+const NX_LIQ_EJ = ['ZULIA'];
+function cbwLiqEj_() { return !qzEsAdmin() && !nxEsConta_() && NX_LIQ_EJ.includes(String(_usuarioActual || '').trim().toUpperCase()); }
 function cbwVer_(on) { _cbw.on = on; _cbw.todas = false; renderWallet(document.getElementById('mainContent')); }
 async function cbwCargar_(forzar) {
   // (2026-12-22) Jorge y contabilidad ven Cobranza y Liquidación desde enero 2026, aunque el Wallet de la ejecutiva esté apagado
-  const completo = !!qzWalletVerComo && (_cbw.on === 'liq' || qzEsAdmin() || nxEsConta_()), clave = (_usuarioActual || '') + '|' + qzWalletVerComo + (completo ? '|todo' : '');
+  const liq = _cbw.on === 'liq' && cbwLiqEj_();
+  const completo = liq || (!!qzWalletVerComo && (_cbw.on === 'liq' || qzEsAdmin() || nxEsConta_())), clave = (_usuarioActual || '') + '|' + qzWalletVerComo + (completo ? '|todo' : '') + (liq ? '|liq' : '');
   if (_cbw.data && _cbw.clave === clave && !forzar) return cbwPintar_();
   const n = ++_cbw.n;
   // (2026-12-22) "Actualizar cobros": lo que ya se ve se queda en pantalla mientras se vuelve a leer, y al final avisa.
@@ -1883,7 +1887,7 @@ async function cbwCargar_(forzar) {
   if (enSitio) { _cbw.actualizando = true; cbwPintar_(); }
   else { _cbw.data = null; _cbw.err = ''; _cbw.clave = clave; cbwPintar_(); }
   try {
-    const r = await cfgPost_({ action: 'cbWallet', verComo: qzWalletVerComo, completo, forzar: forzar === 'leer' });
+    const r = await cfgPost_({ action: 'cbWallet', verComo: qzWalletVerComo, completo, liq, forzar: forzar === 'leer' });
     if (n !== _cbw.n) return;
     _cbw.data = r; _cbw.err = ''; _cbw.ts = Date.now();
     if (enSitio) showToast('✅ Cobranza actualizada' + (r.corte ? ' · cobros hasta el ' + ppFechaCorta_(r.corte) : ''), 'success');
@@ -1939,7 +1943,7 @@ function cbwPintar_() {
   const d = _cbw.data;
   if (!d) { board.innerHTML = '<div class="empty"><p>⏳ Cruzando facturas con cobros…</p><p style="font-size:11.5px;color:var(--muted)">La primera vez, o cuando cambia la facturación, tarda más.</p></div>'; return; }
   if (d.oculto) { board.innerHTML = '<div class="empty"><p>La cobranza todavía no está disponible.</p></div>'; return; }
-  if (_cbw.on === 'liq' && (qzEsAdmin() || nxEsConta_())) { board.innerHTML = cbwLiq_(d); return; }
+  if (_cbw.on === 'liq' && (qzEsAdmin() || nxEsConta_() || cbwLiqEj_())) { board.innerHTML = cbwLiq_(d); return; }
   const jefe = !qzWalletModoEjecutiva_() || nxEsConta_(), admin = qzEsAdmin() && !qzWalletVerComo;
   const conCobro = d.filas.filter(f => f.neto > 0 || cbwCom_(f) != null); // sin notas de crédito que solo cuentan para la liquidación
   const meses = [...new Set(conCobro.map(f => f.mes))].sort(), ejs = [...new Set(conCobro.map(f => f.ej))].sort();
@@ -2267,7 +2271,7 @@ function cbwLiq_(d) {
     (ejs.length > 1 ? '<select aria-label="Ejecutiva" onchange="_cbw.ej=this.value;cbwPintar_()" style="' + PP_INP + '">' + ejs.map(e => '<option' + (e === ej ? ' selected' : '') + '>' + esc(e) + '</option>').join('') + '</select>' : '') +
     (!qzEsAdmin() ? '' : '<button onclick="cbwAbonoNuevo_(\'' + esc(ej) + '\')" style="' + PP_BTN + '">💰 Registrar abonos</button>') +
     '<button id="cbwLiqXls" onclick="cbwLiqExcel_()" style="' + PP_BTN_PRI + '">⬇ Estado de cuenta (Excel)</button></div>';
-  if (!d.corte) h += '<div style="' + PP_CARD + ';color:var(--muted)">Falta el reporte de cobros: súbelo en Configuración/Otros → Plazos y cobros.</div>';
+  if (!d.corte) h += '<div style="' + PP_CARD + ';color:var(--muted)">' + (cbwLiqEj_() ? 'Todavía no hay reporte de cobros cargado.' : 'Falta el reporte de cobros: súbelo en Configuración/Otros → Plazos y cobros.') + '</div>';
   { const tr = e => cbwR2_(s(e).reduce((a, f) => a + cbwR2_(cbwCom_(f) || 0), 0)), gan = cbwR2_(sum('com')), pg = cbwR2_(sum('pag') + pagAntes);
     const totL = cbwR2_(gan + tr('POR_GANAR') + tr('CONFIRMAR') + tr('PERDIDA')), prodL = cbwR2_(filas.reduce((a, f) => a + ((f.previa != null ? f.previaProd : f.comProd) || 0), 0));
     h += cbwCuadreHTML_({ total: totL, alq: totL - prodL, prod: prodL, corte: d.corte ? ppFechaCorta_(d.corte) : '', ganada: gan, nGanada: lista.reduce((a, x) => a + x.filas.length, 0), porGanar: tr('POR_GANAR'), nPorGanar: s('POR_GANAR').length, confirmar: tr('CONFIRMAR'), nConfirmar: s('CONFIRMAR').length, perdida: tr('PERDIDA'), nPerdida: s('PERDIDA').length, pagado: pg, nom }, m2); }
