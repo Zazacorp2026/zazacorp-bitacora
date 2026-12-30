@@ -1781,7 +1781,7 @@ function cbPintar_() {
   h += '<div style="' + PP_CARD + ';display:flex;flex-wrap:wrap;gap:12px;align-items:center"><div style="flex:1;min-width:240px"><div style="font-weight:700;font-size:13px">Reportes de SAP</div>' +
     '<div style="font-size:12px;color:var(--muted);margin-top:3px">' + (d.corte ? 'Cobros hasta el <b style="color:var(--text)">' + ppFechaCorta_(d.corte) + '</b> · ' + d.facturas.toLocaleString('es-EC') + ' facturas' : 'Cobros: todavía no has subido ninguno.') + '<br>' + (d.corteAb ? 'Partidas abiertas al <b style="color:var(--text)">' + ppFechaCorta_(d.corteAb) + '</b> · ' + d.abiertas.toLocaleString('es-EC') + ' facturas sin pagar' : 'Partidas abiertas: todavía no has subido ninguna.') + '<br>Sube cualquiera de los dos con el mismo botón: Nexus reconoce cuál es y cruza por número de factura.</div></div>' +
     '<input type="file" id="cbArchivo" accept=".xlsx,.xls" style="display:none" onchange="cbArchivo_(event)">' +
-    '<button onclick="document.getElementById(\'cbArchivo\').click()" style="' + PP_BTN_PRI + '"' + (_cb.subiendo ? ' disabled' : '') + '>' + (_cb.subiendo ? '⏳ ' + esc(_cb.subiendo) : '⬆ Subir reporte') + '</button></div>';
+    '<button onclick="document.getElementById(\'cbArchivo\').click()" style="' + PP_BTN_PRI + '"' + (_cb.subiendo ? ' disabled' : '') + '>' + (_cb.subiendo ? '⏳ ' + esc(_cb.subiendo) : '⬆ Subir reporte') + '</button>' + cbCarpetaBtn_(d.carpeta) + '</div>';
   h += '<div style="' + PP_CARD + ';display:flex;flex-wrap:wrap;gap:18px;align-items:center"><label style="font-size:13px;display:flex;align-items:center;gap:8px">Días de gracia extra <input type="number" min="0" max="365" step="1" value="' + esc(_cb.gracia) + '" oninput="_cb.gracia=this.value.trim();cbTocar_()" style="' + PP_INP + ';width:80px"></label><span style="font-size:12px;color:var(--muted);flex:1;min-width:220px">Se suman al plazo normal de cada cliente o agencia. Ejemplo: plazo de 60 + ' + esc(_cb.gracia) + ' de gracia = comisiona si paga hasta el día ' + (60 + (Number(_cb.gracia) || 0)) + '.</span>' +
     '<label style="font-size:13px;display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox"' + (_cb.visible ? ' checked' : '') + ' onchange="_cb.visible=this.checked;cbTocar_()"> Las ejecutivas con Wallet ven su Cobranza</label></div>';
   { const MESC = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'], gm = d.graciaMes || {};
@@ -1830,6 +1830,14 @@ function cbCargarXLSX_() {
 // Manda solo las columnas que hacen falta; el servidor revisa el formato y avisa si falta alguna.
 const CB_USAR = ['FECHA DE CONTABILIZACION', 'CODIGO DE DEUDOR ACREEDOR', 'TIPOPAGO', 'FECHA FACTURA', 'FECHA VCMTO', 'DOCUMENTO', 'NOMBRE DE CLIENTE PROVEEDOR', 'TOTAL DEL DOCUMENTO', 'RETENCION', 'VAPLICADO', 'TOTAL PAGADO', 'SALDO ACTUAL FACTURA', 'COMENTARIOS',
   'NO REF DE CLIENTE', 'NOMBRE DEL CLIENTE', 'FECHA DE VENCIMIENTO', 'DIAS ATRASADOS', 'IMPORTE', 'IMPORTE ORIGINAL', 'FECHA DE DOCUMENTO', 'CLASE DE DOCUMENTO']; // las últimas: partidas abiertas
+function cbBase64_(buf) {
+  const b = new Uint8Array(buf); let t = '';
+  for (let i = 0; i < b.length; i += 0x8000) t += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+  return btoa(t);
+}
+function cbCarpetaBtn_(url) {
+  return url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener" title="Carpeta en Drive con cada archivo de cobros y partidas abiertas que se subió, por mes" style="' + PP_BTN + ';text-decoration:none;display:inline-flex;align-items:center">📁 Ver archivos subidos</a>' : '';
+}
 async function cbArchivo_(ev) {
   const file = ev.target.files && ev.target.files[0]; ev.target.value = '';
   if (!file) return;
@@ -1837,19 +1845,23 @@ async function cbArchivo_(ev) {
   try {
     paso('Leyendo…');
     await cbCargarXLSX_();
-    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    const buf = await file.arrayBuffer(), wb = XLSX.read(buf, { type: 'array' });
+    // (2026-12-30) El archivo original va también, para guardarlo en Drive (Cobranzas-Liquidaciones). Si es enorme, no se guarda.
+    const archivo = buf.byteLength <= 20 * 1024 * 1024 ? { nombre: file.name, datos: cbBase64_(buf) } : null;
     const todo = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '', blankrows: false });
     const cab = (todo[0] || []).map(String), usar = cab.map((c, i) => CB_USAR.includes(ppNormFront_(c)) ? i : -1).filter(i => i >= 0);
     const encabezado = usar.map(i => cab[i]), filas = todo.slice(1).map(r => usar.map(i => r[i] == null ? '' : r[i]));
     paso('Cruzando…');
-    let r = await cfgPost_({ action: 'cbSubir', encabezado, filas });
+    let r = await cfgPost_({ action: 'cbSubir', encabezado, filas, archivo });
     if (r.confirmar) {
       if (!await nxConfirmar_('Revisa antes de reemplazar:\n\n• ' + r.avisos.join('\n• ') + '\n\n¿Subirlo de todos modos?')) { paso(''); showToast('No se cambió nada', 'info'); return; }
-      r = await cfgPost_({ action: 'cbSubir', encabezado, filas, confirmar: true });
+      r = await cfgPost_({ action: 'cbSubir', encabezado, filas, archivo, confirmar: true });
     }
     _cb.subiendo = ''; _cbw.data = null;
-    if (r.abiertas) showToast('✅ Partidas abiertas al ' + ppFechaCorta_(r.corte) + ': ' + r.abiertas.toLocaleString('es-EC') + ' facturas sin pagar', 'success');
-    else showToast('✅ ' + r.facturas.toLocaleString('es-EC') + ' facturas con cobros hasta el ' + ppFechaCorta_(r.corte), 'success');
+    const enDrive = r.drive ? (r.drive.repetido ? ' · ya estaba guardado en Drive' : ' · guardado en Drive') : '';
+    if (r.abiertas) showToast('✅ Partidas abiertas al ' + ppFechaCorta_(r.corte) + ': ' + r.abiertas.toLocaleString('es-EC') + ' facturas sin pagar' + enDrive, 'success');
+    else showToast('✅ ' + r.facturas.toLocaleString('es-EC') + ' facturas con cobros hasta el ' + ppFechaCorta_(r.corte) + enDrive, 'success');
+    if (r.driveError || !archivo) showToast('El archivo SÍ se subió y Nexus ya lo usa, pero no se pudo guardar la copia en Drive (carpeta Cobranzas-Liquidaciones): ' + (archivo ? r.driveError : 'el archivo pesa más de 20 MB') + '. Avísale a Jorge.', 'error');
     if (_cfg && _cfg.sub === 'cobranza' && qzEsAdmin()) await cbCargar_();
     if (document.getElementById('cbwArchivo')) await cbwCargar_(true); // (2026-12-30) subido desde Wallet → Cobranza: recalcula lo cobrado
   } catch (e) { paso(''); showToast('❌ ' + e.message, 'error'); }
@@ -1946,7 +1958,7 @@ function cbwPintar_() {
     '<button onclick="cbwCargar_(\'leer\')"' + (_cbw.actualizando ? ' disabled' : '') + ' title="Vuelve a leer Facturación Master y el último reporte de cobros subido. Para traer cobros nuevos, usa ⬆ Subir archivo de cobros." style="' + PP_BTN + ';display:inline-flex;align-items:center;gap:6px' + (_cbw.actualizando ? ';opacity:.7;cursor:wait' : '') + '">' +
       (_cbw.actualizando ? '⏳ Actualizando…' : '↻ Actualizar cobros') + (_cbw.ts && !_cbw.actualizando ? ' <span style="font-size:10.5px;color:var(--muted);font-weight:500">' + cbwHace_(_cbw.ts) + '</span>' : '') + '</button>' +
     (qzEsAdmin() || nxEsConta_() ? '<input type="file" id="cbwArchivo" accept=".xlsx,.xls" style="display:none" onchange="cbArchivo_(event)">' +
-      '<button onclick="document.getElementById(\'cbwArchivo\').click()"' + (_cb.subiendo ? ' disabled' : '') + ' title="Reporte de cobros o lista de partidas abiertas de SAP (Excel). Nexus reconoce cuál es, lo cruza por número de factura y recalcula lo cobrado. Las fechas y plazos puestos a mano se respetan." style="' + PP_BTN_PRI + '">' + (_cb.subiendo ? '⏳ ' + esc(_cb.subiendo) : '⬆ Subir archivo de cobros') + '</button>' : '') +
+      '<button onclick="document.getElementById(\'cbwArchivo\').click()"' + (_cb.subiendo ? ' disabled' : '') + ' title="Reporte de cobros o lista de partidas abiertas de SAP (Excel). Nexus reconoce cuál es, lo cruza por número de factura y recalcula lo cobrado. Las fechas y plazos puestos a mano se respetan." style="' + PP_BTN_PRI + '">' + (_cb.subiendo ? '⏳ ' + esc(_cb.subiendo) : '⬆ Subir archivo de cobros') + '</button>' + cbCarpetaBtn_(d.carpeta) : '') +
     (qzEsAdmin() ? '<button id="cbwXlsDet" onclick="cbwExcelDetalle_()" title="Excel con lo que se ve abajo (filtros incluidos): cada factura con sus líneas y fórmulas, y un resumen por mes en que se le paga a la ejecutiva" style="' + PP_BTN_PRI + '">⬇ Excel detallado</button>' : '') +
     '<span style="margin-left:auto;font-size:11.5px;color:var(--muted)">' + (d.corte ? 'Cobros hasta el ' + ppFechaCorta_(d.corte) : '⚠️ Falta subir el reporte de cobros') + (d.corteAb ? ' · partidas abiertas al ' + ppFechaCorta_(d.corteAb) : '') + ' · ' + cbwDias_(d.gracia) + ' de gracia' + (admin && !d.visible ? ' · oculto para las ejecutivas' : '') + '</span></div>';
   if (!d.corte) h += '<div style="background:rgba(245,158,11,.1);border:1px solid var(--accent);border-radius:12px;padding:14px 16px;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:12px;align-items:center"><div style="flex:1;min-width:240px"><b>Falta subir el reporte de cobros de SAP</b><div style="font-size:12px;color:var(--muted);margin-top:3px">De ahí salen los plazos, los pagos y los saldos. No tienes que escribir los plazos uno por uno.</div></div>' +
