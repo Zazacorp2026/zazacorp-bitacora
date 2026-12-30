@@ -1949,14 +1949,8 @@ function cbwPintar_() {
   if (!d.corte) h += '<div style="background:rgba(245,158,11,.1);border:1px solid var(--accent);border-radius:12px;padding:14px 16px;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:12px;align-items:center"><div style="flex:1;min-width:240px"><b>Falta subir el reporte de cobros de SAP</b><div style="font-size:12px;color:var(--muted);margin-top:3px">De ahí salen los plazos, los pagos y los saldos. No tienes que escribir los plazos uno por uno.</div></div>' +
     (admin ? '<button onclick="cbIrSubir_()" style="' + PP_BTN_PRI + '">Ir a subirlo</button>' : '') + '</div>';
   const conCom = base.filter(f => cbwCom_(f) != null), m2 = n => '$' + (Math.round((n || 0) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  if (conCom.length) {
-    const s = e => conCom.filter(f => f.est === e), t = e => cbwR2_(s(e).reduce((a, f) => a + cbwR2_(cbwCom_(f)), 0));
-    const tot = cbwR2_(conCom.reduce((a, f) => a + cbwR2_(cbwCom_(f)), 0)), prod = conCom.reduce((a, f) => a + ((f.previa != null ? f.previaProd : f.comProd) || 0), 0);
-    const ejsC = [...new Set(conCom.map(f => f.ej))], pagado = cbwR2_(conCom.reduce((a, f) => a + (f.liq ? f.liq.com : 0), 0));
-    h += (jefe ? '<div style="font-size:11.5px;color:var(--muted);margin-bottom:6px">Comisión de ' + esc([...new Set(conCom.map(f => f.ej))].join(', ')) + '</div>' : '') +
-      cbwCuadreHTML_({ total: tot, subTotal: prod ? 'alquiler ' + m2(tot - prod) + ' · producción ' + m2(prod) : 'todo lo facturado', ganada: t('GANADA'), nGanada: s('GANADA').length, porGanar: t('POR_GANAR'), nPorGanar: s('POR_GANAR').length, confirmar: t('CONFIRMAR'), nConfirmar: s('CONFIRMAR').length, perdida: t('PERDIDA'), nPerdida: s('PERDIDA').length,
-        pagado: jefe && ejsC.length === 1 && NX_CONTA_VE.map(x => String(x).toUpperCase()).includes(String(ejsC[0]).toUpperCase()) ? pagado : null, nom: ejsC.length === 1 ? ejsC[0].charAt(0) + ejsC[0].slice(1).toLowerCase() : '' }, m2);
-  }
+  // (2026-12-30) Cobranza responde solo "¿ya pagó el cliente?". Cuánto se le debe a la ejecutiva está en Liquidación.
+  if (conCom.length && jefe) h += '<div style="font-size:11.5px;color:var(--muted);margin-bottom:8px">💡 Cuánto se le debe a la ejecutiva (comisión total, ya pagado, te debemos hoy, por recibir) está en la pestaña <b style="color:var(--text)">Liquidación</b>.</div>';
   // ¿De lo facturado, cuánto se cobró? Todo con IVA, para que facturado = cobrado + por cobrar + sin dato
   const real = base.filter(f => f.factura !== '—'), sT = (a, g) => a.reduce((t, f) => t + g(f), 0), con = real.filter(f => f.cobro), sinD = real.filter(f => !f.cobro), deben = con.filter(f => f.cobro !== 'SI');
   const fact = sT(real, f => f.total), porC = sT(deben, f => f.saldo), sinDato = sT(sinD, f => f.total), cobr = fact - porC - sinDato;
@@ -2190,12 +2184,51 @@ function cbwGraciaTxt_(d) {
 // (2026-12-30) Cuadre de la comisión, igual en Cobranza y Liquidación:
 // Total del Wallet = Ganada + Por ganar + Por confirmar + No se paga  ·  Ganada − Ya pagado = Por pagar.
 function cbwCuadreHTML_(o, m2) {
-  const op = t => '<div style="align-self:center;font-size:20px;font-weight:900;color:var(--muted);padding:0 2px">' + t + '</div>';
-  const k = (l, v, n, col, borde) => '<div style="flex:1 1 150px;min-width:140px">' + ppKpi_(l, m2(v), n, col, borde) + '</div>';
-  const fila = (tit, partes) => '<div style="font-size:10.5px;font-weight:800;color:var(--muted);letter-spacing:.04em;margin:0 0 5px 2px">' + tit + '</div><div style="display:flex;gap:6px;align-items:stretch;overflow-x:auto;margin-bottom:12px">' + partes.join('') + '</div>';
-  let h = fila('DE DÓNDE SALE EL TOTAL', [k('Total del Wallet', o.total, o.subTotal || 'todo lo facturado', 'var(--accent)'), op('='), k('Ganada', o.ganada, o.nGanada + ' facturas · cobradas a tiempo', '#10b981'), op('+'), k('Por ganar', o.porGanar, o.nPorGanar + ' facturas · aún a tiempo', '#60a5fa'), op('+'), k('Por confirmar', o.confirmar, o.nConfirmar + ' facturas · falta un dato', ''), op('+'), k('No se paga', o.perdida, o.nPerdida + ' facturas · fuera de plazo', '#ef4444')]);
-  if (o.pagado != null) h += fila('LO GANADO Y LO PAGADO', [k('Ganada', o.ganada, 'cobradas a tiempo', '#10b981'), op('−'), k('Ya pagado' + (o.nom ? ' a ' + esc(o.nom) : ''), o.pagado, 'registrado en Nexus (abonos)', '#10b981'), op('='), k('Por pagar', o.ganada - o.pagado, o.ganada - o.pagado < -0.004 ? 'se pagó de más' : 'lo que falta pagar', 'var(--accent)', 'var(--accent)'), '<div style="flex:2 1 300px"></div>']);
-  return h;
+  // (2026-12-30 v8) Lo que pregunta la ejecutiva: su comisión total se reparte en 4 partes que suman el total.
+  // Ya te pagamos + Te debemos hoy (el cliente ya pagó a tiempo) + Por cobrar al cliente (aún no paga) + Perdido.
+  const T = o.total || 0, con = o.pagado != null, pend = (o.porGanar || 0) + (o.confirmar || 0);
+  const pp = con ? o.ganada - o.pagado : 0, debe = Math.max(0, pp), pag = con ? o.pagado : 0;
+  const MONO = "font-family:'DM Mono',monospace;font-variant-numeric:tabular-nums";
+  const P = v => T > 0 ? Math.round(Math.max(0, v) / T * 100) + '%' : '';
+  const fac = k => (o[k] || 0) + ((o[k] || 0) === 1 ? ' factura' : ' facturas');
+  const partes = con
+    ? [['✅', 'Ya te pagamos', pag, '#059669', 'Abonos registrados en Nexus.'],
+       ['💰', 'Te debemos hoy', debe, 'var(--accent)', pp < -0.004 ? 'Se pagó ' + m2(-pp) + ' de más: se descuenta de lo que se gane después.' : 'De facturas que el cliente <b>ya pagó a tiempo</b>.', true],
+       ['⏳', 'Por cobrar al cliente', pend, '#60a5fa', 'Se te paga cuando el cliente pague a tiempo. ' + fac('nPorGanar') + (o.nConfirmar ? ' + ' + fac('nConfirmar') + ' por confirmar' : '') + '.'],
+       ['❌', 'Perdido', o.perdida, '#ef4444', 'El cliente pagó fuera de plazo. ' + fac('nPerdida') + '.']]
+    : [['💰', 'Ganada', o.ganada, '#10b981', 'El cliente pagó a tiempo. ' + fac('nGanada') + '.', true],
+       ['⏳', 'Por cobrar al cliente', pend, '#60a5fa', 'Se gana si el cliente paga a tiempo.'],
+       ['❌', 'Perdido', o.perdida, '#ef4444', 'El cliente pagó fuera de plazo.']];
+  const barra = '<div style="display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--surface2);margin:12px 0 14px;gap:2px">' +
+    partes.map(x => x[2] > 0.004 ? '<div title="' + x[1] + ' ' + m2(x[2]) + '" style="flex:' + x[2] + ' 1 0;background:' + x[3] + '"></div>' : '').join('') + '</div>';
+  const tarjeta = x => '<div style="background:' + (x[5] ? 'rgba(245,158,11,.10)' : 'var(--surface)') + ';border:1px solid ' + (x[5] ? 'var(--accent)' : 'var(--border)') + ';border-top:4px solid ' + x[3] + ';border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px">' +
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-size:13px;font-weight:800;color:var(--text)">' + x[0] + ' ' + x[1] + '</span><span style="font-size:11px;font-weight:700;color:var(--muted)">' + P(x[2]) + '</span></div>' +
+    '<div style="' + MONO + ';font-size:' + (x[5] ? '24px' : '20px') + ';font-weight:700;letter-spacing:-.02em;color:' + x[3] + '">' + m2(x[2]) + '</div>' +
+    '<div style="font-size:11.5px;color:var(--muted);line-height:1.4">' + x[4] + '</div></div>';
+  // Cajón debajo de "Te debemos hoy" + "Por cobrar al cliente": todo lo que aún puede recibir con el último cuadro de cobranzas.
+  const iD = con ? 2 : 1, cob = (con ? debe : o.ganada) + pend;
+  const linea = (st, col) => '<div aria-hidden="true" style="position:absolute;background:' + col + ';border-radius:2px;' + st + '"></div>';
+  const codo = (lado, col) => { // baja desde el centro de la tarjeta y entra por el costado del cajón, como en un diagrama
+    const x = lado === 'izq' ? 'left:25%' : 'right:25%', h = lado === 'izq' ? 'left:25%;width:calc(7% - 6px)' : 'right:25%;width:calc(7% - 6px)';
+    const punta = lado === 'izq' ? 'left:calc(32% - 9px);border-left:9px solid ' + col : 'right:calc(32% - 9px);border-right:9px solid ' + col;
+    return linea(x + ';top:-16px;width:3px;height:calc(50% + 17px);margin-left:-1.5px', col) + linea(h + ';top:calc(50% - 1.5px);height:3px', col) +
+      '<div aria-hidden="true" style="position:absolute;' + punta + ';top:calc(50% - 7px);width:0;height:0;border-top:7px solid transparent;border-bottom:7px solid transparent"></div>';
+  };
+  const cobrable = '<div style="grid-column:' + iD + ' / ' + (iD + 2) + ';position:relative;margin-top:6px;display:flex;justify-content:center">' +
+    codo('izq', 'var(--accent)') + codo('der', '#60a5fa') +
+    '<div style="width:36%;background:rgba(245,158,11,.10);border:1.5px solid var(--accent);border-radius:12px;padding:11px 10px;text-align:center">' +
+    '<div style="font-size:13px;font-weight:800;color:var(--text)">💼 Comisión por recibir</div>' +
+    '<div style="' + MONO + ';font-size:24px;font-weight:700;letter-spacing:-.02em;color:var(--accent);margin:4px 0 3px;white-space:nowrap">' + m2(cob) + '</div>' +
+    '<div style="font-size:11px;color:var(--muted);line-height:1.35">' + (con ? 'Te debemos hoy' : 'Ganada') + ' + Por cobrar<br>Cambia con cada cuadro de cobranzas</div></div></div>';
+  const suma = pp >= -0.004 ? partes.map(x => m2(x[2])).join(' + ') + ' = <b style="color:var(--text)">' + m2(T) + '</b>' : '';
+  return '<div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px 16px;margin-bottom:16px">' +
+    '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:6px 16px">' +
+    '<div><div style="font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)">Comisión total</div>' +
+    '<div style="' + MONO + ';font-size:28px;font-weight:700;letter-spacing:-.02em;color:var(--text);margin-top:2px">' + m2(T) + '</div>' +
+    (o.alq != null ? '<div style="font-size:11.5px;color:var(--muted)">Alquiler ' + m2(o.alq) + ' · Producción ' + m2(o.prod || 0) + '</div>' : '') + '</div>' +
+    '<div style="font-size:11.5px;color:var(--muted);text-align:right">' + (o.corte ? 'Con los cobros de clientes hasta el <b style="color:var(--text)">' + o.corte + '</b>' : '') + '<br>Se reparte así:</div></div>' +
+    barra + '<div style="overflow-x:auto"><div style="display:grid;grid-template-columns:repeat(' + partes.length + ',minmax(175px,1fr));gap:10px">' + partes.map(tarjeta).join('') + cobrable + '</div></div>' +
+    (suma ? '<div style="font-size:11.5px;color:var(--muted);margin-top:10px;' + MONO + '">' + suma + '</div>' : '') + '</div>';
 }
 function cbwLiqDatos_(d) {
   const hay = f => cbwCom_(f) != null, ejs = [...new Set(d.filas.filter(hay).map(f => f.ej))].sort(), ej = ejs.includes(_cbw.ej) ? _cbw.ej : ejs.includes('ZULIA') ? 'ZULIA' : ejs[0] || '';
@@ -2221,7 +2254,8 @@ function cbwLiq_(d) {
   h += cbwAbonosHtml_(d, ej, m2);
   if (!d.corte) h += '<div style="' + PP_CARD + ';color:var(--muted)">Falta el reporte de cobros: súbelo en Configuración/Otros → Plazos y cobros.</div>';
   { const tr = e => cbwR2_(s(e).reduce((a, f) => a + cbwR2_(cbwCom_(f) || 0), 0)), gan = cbwR2_(sum('com')), pg = cbwR2_(sum('pag') + pagAntes);
-    h += cbwCuadreHTML_({ total: cbwR2_(gan + tr('POR_GANAR') + tr('CONFIRMAR') + tr('PERDIDA')), ganada: gan, nGanada: lista.reduce((a, x) => a + x.filas.length, 0), porGanar: tr('POR_GANAR'), nPorGanar: s('POR_GANAR').length, confirmar: tr('CONFIRMAR'), nConfirmar: s('CONFIRMAR').length, perdida: tr('PERDIDA'), nPerdida: s('PERDIDA').length, pagado: pg, nom }, m2); }
+    const totL = cbwR2_(gan + tr('POR_GANAR') + tr('CONFIRMAR') + tr('PERDIDA')), prodL = cbwR2_(filas.reduce((a, f) => a + ((f.previa != null ? f.previaProd : f.comProd) || 0), 0));
+    h += cbwCuadreHTML_({ total: totL, alq: totL - prodL, prod: prodL, corte: d.corte ? ppFechaCorta_(d.corte) : '', ganada: gan, nGanada: lista.reduce((a, x) => a + x.filas.length, 0), porGanar: tr('POR_GANAR'), nPorGanar: s('POR_GANAR').length, confirmar: tr('CONFIRMAR'), nConfirmar: s('CONFIRMAR').length, perdida: tr('PERDIDA'), nPerdida: s('PERDIDA').length, pagado: pg, nom }, m2); }
   const cab = ['Mes', 'Facturas', 'Alquiler', 'Producción', 'Comisión', 'Pagado', 'Por pagar', ''], num = f => esc(f.factura.replace(/^\d{3}-\d{3}-0*/, ''));
   const titulo = (a, b) => '<tr><td colspan="8" style="' + TD + ';white-space:normal;background:var(--surface2);font-size:12px"><b>' + a + '</b> <span style="color:var(--muted)">· ' + b + '</span></td></tr>';
   const fila = x => {
