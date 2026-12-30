@@ -2273,8 +2273,11 @@ function cbwLiq_(d) {
   return h;
 }
 // (2026-12-28) Abonos: pagos sin factura. El servidor los aplica en vivo a lo más antiguo; aquí solo se listan.
+// (2026-12-30) Abonos de la ejecutiva elegida: Jorge los recibe por ejecutiva; contabilidad, ya filtrados.
+function cbwAbonosDe_(d, ej) { return d.abonosPorEj ? (d.abonosPorEj[ej] || []) : (d.abonos || []); }
+function cbwResAbDe_(d, ej) { return d.resumenPorEj ? (d.resumenPorEj[ej] || null) : (d.resumenAbonos || null); }
 function cbwAbonosHtml_(d, ej, m2) {
-  const ab = d.abonos || [], r = d.resumenAbonos;
+  const ab = cbwAbonosDe_(d, ej), r = cbwResAbDe_(d, ej);
   if (!ab.length) return '';
   const meses = o => Object.keys(o || {}).sort().map(m => cbwMesTxt_(m).replace(/ 20\d\d$/, '') + ' ' + m2(o[m])).join(' · ') || '—';
   const por = {}; ((r && r.porAbono) || []).forEach(x => { por[x.id] = x; });
@@ -2405,7 +2408,7 @@ async function cbwLiqExcel_() {
     };
     const total = (ws, desde, hasta, letras, etiqueta) => { const r = ws.addRow([etiqueta || 'Total']); letras.forEach(l => { ws.getCell(l + r.number).value = hasta >= desde ? { formula: 'SUM(' + l + desde + ':' + l + hasta + ')' } : 0; }); r.font = fuente({ bold: true }); r.eachCell(c => { c.border = { top: { style: 'thin' } }; }); return r.number; };
     const s = e => filas.filter(f => f.est === e), t = e => R(s(e).reduce((a, f) => a + (cbwCom_(f) || 0), 0));
-    const ra = d.resumenAbonos || {}, adelanto = R(pagAntes + (ra.sobra || 0));
+    const ra = cbwResAbDe_(d, ej) || {}, adelanto = R(pagAntes + (ra.sobra || 0));
 
     // ── 1 · Resumen ──
     const ws = wb.addWorksheet('Resumen', { views: [{ showGridLines: false }], pageSetup: { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
@@ -2446,7 +2449,7 @@ async function cbwLiqExcel_() {
     nota('No se paga', t('PERDIDA'), 'El cliente pagó fuera del plazo + gracia o no ha pagado. Ver hoja "No se paga".');
 
     // ── 2 · Abonos ──
-    const ab = d.abonos || [], por = {}; (ra.porAbono || []).forEach(x => { por[x.id] = x; });
+    const ab = cbwAbonosDe_(d, ej), por = {}; (ra.porAbono || []).forEach(x => { por[x.id] = x; });
     const wa = hoja('Abonos', 'Pagos hechos a ' + nom, 'Cada abono se aplica solo a lo más antiguo (mes en que pagó el cliente).', [['Fecha', 13, D], ['Monto', 15, M], ['Nota', 34], ['Qué meses cubrió', 60], ['Adelantado', 14, M]]);
     ab.forEach(a => { const x = por[a.id] || {}; wa.addRow([F(a.fecha), a.monto, a.nota || '', Object.keys(x.aplicado || {}).sort().map(m => cbwMesTxt_(m) + ' ' + R(x.aplicado[m]).toLocaleString('en-US', { style: 'currency', currency: 'USD' })).join(' · '), x.sobra >= 0.01 ? x.sobra : null]); });
     if (!ab.length) wa.addRow(['', null, 'Sin abonos registrados']);
@@ -2456,7 +2459,13 @@ async function cbwLiqExcel_() {
     // ── 3 · Detalle por factura (lo que se paga) ──
     const g = hoja('Detalle por factura', 'Facturas que se pagan', 'De dónde sale la comisión de cada mes. ' + cor, [['Mes a pagar', 30], ['Factura', 19], ['Cliente', 32], ['Marca', 24], ['Mes facturado', 14], ['Neto', 14, M], ['Tipo y %', 22], ['Límite + gracia', 13, D], ['Pagó el', 14, D], ['Comisión', 13, M], ['Pagado', 13, M], ['Falta', 13, M]]);
     const tipo = f => Object.keys(f.tipos || {}).map(k => k + ' ' + f.tipos[k].map(p => R(p * 100) + '%').join(' / ')).join(', ');
-    lista.forEach(x => x.filas.forEach(f => { const r = g.addRow([cbwMesTxt_(x.m), f.factura, f.cliente, f.marcas, cbwMesTxt_(f.mes), f.neto, tipo(f), F(f.limite), F(f.pago) || (f.entre ? 'del ' + ppFechaCorta_(f.entre[0]) + ' al ' + ppFechaCorta_(f.entre[1]) : 'falta la fecha'), R(cbwCom_(f)), f.liq ? f.liq.com : 0]); g.getCell('L' + r.number).value = { formula: 'J' + r.number + '-K' + r.number }; }));
+    lista.forEach(x => x.filas.forEach(f => { const r = g.addRow([cbwMesTxt_(x.m), f.factura, f.cliente, f.marcas, cbwMesTxt_(f.mes), f.neto, tipo(f), F(f.limite), F(f.pago) || (f.entre ? 'del ' + ppFechaCorta_(f.entre[0]) + ' al ' + ppFechaCorta_(f.entre[1]) : 'falta la fecha'), R(cbwCom_(f)), f.liq ? f.liq.com : 0]); g.getCell('L' + r.number).value = { formula: 'J' + r.number + '-K' + r.number };
+      if (f.neto < 0) { // (2026-12-30) nota de crédito: que se vea qué es y por qué resta
+        g.getCell('G' + r.number).value = 'NOTA DE CRÉDITO · resta';
+        g.getCell('C' + r.number).note = 'Nota de crédito ' + f.factura + ': anula o rebaja una factura anterior. Su comisión es negativa y se descuenta de lo que se debía (por eso Pagado también sale en negativo: ya quedó compensada).';
+        ['B', 'G', 'F', 'J', 'K'].forEach(l => { g.getCell(l + r.number).font = fuente({ color: { argb: 'FFDC2626' }, bold: l === 'G' }); });
+        g.getCell('B' + r.number).value = f.factura + ' (NC)';
+      }; }));
     total(g, 5, g.rowCount, ['J', 'K', 'L']);
 
     // ── 4 · No se paga ──
